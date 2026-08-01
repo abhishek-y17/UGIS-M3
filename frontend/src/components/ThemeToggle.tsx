@@ -1,57 +1,45 @@
 "use client";
 
-import { setTheme, useThemeChoice, type ThemeChoice } from "@/lib/theme";
-import { ContrastIcon, MoonIcon, SunIcon } from "./icons";
-import { cx } from "./ui";
-
-const OPTIONS: { value: ThemeChoice; label: string; icon: typeof SunIcon }[] = [
-  { value: "system", label: "System", icon: ContrastIcon },
-  { value: "light", label: "Light", icon: SunIcon },
-  { value: "dark", label: "Dark", icon: MoonIcon },
-];
+import { toggleTheme, useResolvedTheme } from "@/lib/theme";
+import { MoonIcon, SunIcon } from "./icons";
+import { cx, iconButtonClass } from "./ui";
 
 /**
- * Three-way theme control: System (the default), Light, Dark.
+ * One button, two themes.
  *
- * A plain light/dark switch can't express "follow my device", which is the
- * behaviour most people expect and the one the app boots with.
+ * Which icon shows is decided in CSS (`.theme-icon` in globals.css) off the
+ * same media-query / `data-theme` pair the colours use, so the right one is
+ * painted on the very first frame — React only learns the theme after
+ * hydration, and a JS-driven icon would flash the wrong one.
+ *
+ * The app still *boots* on the system setting: until this is clicked no
+ * `data-theme` is set, so the OS decides and live OS changes follow.
  */
 export function ThemeToggle({ className }: { className?: string }) {
-  const choice = useThemeChoice();
+  const theme = useResolvedTheme();
+
+  // Neutral until mount rather than claiming a direction that might be wrong
+  // for a frame.
+  const label =
+    theme === null
+      ? "Switch theme"
+      : theme === "dark"
+        ? "Switch to light theme"
+        : "Switch to dark theme";
 
   return (
-    <div
-      role="radiogroup"
-      aria-label="Colour theme"
-      className={cx(
-        "inline-flex items-center gap-0.5 rounded-full border border-border bg-surface p-1",
-        className,
-      )}
+    <button
+      type="button"
+      onClick={toggleTheme}
+      aria-label={label}
+      title={label}
+      data-testid="theme-toggle"
+      className={cx(iconButtonClass, className)}
     >
-      {OPTIONS.map(({ value, label, icon: Icon }) => {
-        // `choice` is null until mount; nothing is marked active until then so
-        // the server and client render identically.
-        const active = choice === value;
-        return (
-          <button
-            key={value}
-            type="button"
-            role="radio"
-            aria-checked={active}
-            aria-label={label}
-            title={label}
-            onClick={() => setTheme(value)}
-            className={cx(
-              "flex size-8 items-center justify-center rounded-full transition-all duration-200 active:scale-95",
-              active
-                ? "bg-primary text-primary-contrast"
-                : "text-muted hover:bg-surface-muted hover:text-foreground",
-            )}
-          >
-            <Icon className="size-4" />
-          </button>
-        );
-      })}
-    </div>
+      <span className="relative block size-5">
+        <SunIcon className="theme-icon theme-icon-sun size-5" />
+        <MoonIcon className="theme-icon theme-icon-moon size-5" />
+      </span>
+    </button>
   );
 }

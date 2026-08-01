@@ -2,6 +2,9 @@ import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import Link from "next/link";
 
+import { ThemeToggle } from "@/components/ThemeToggle";
+import { UserIcon } from "@/components/icons";
+import { iconButtonClass } from "@/components/ui";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";
 import "./globals.css";
 
@@ -70,24 +73,40 @@ export default function RootLayout({
               </span>
               <span className="sm:text-lg">UGIS</span>
             </Link>
-            <div className="flex items-center gap-1 sm:gap-2">
+            <div className="flex items-center gap-0.5 sm:gap-1.5">
               <Link
                 href="/map"
-                className="rounded-lg px-3 py-2 text-sm text-muted transition-colors hover:bg-surface-muted hover:text-foreground sm:text-[0.95rem]"
+                className="rounded-lg px-2 py-2 text-sm text-muted transition-colors hover:bg-surface-muted hover:text-foreground sm:px-3 sm:text-[0.95rem]"
               >
                 Map
               </Link>
               <Link
                 href="/track"
-                className="rounded-lg px-3 py-2 text-sm text-muted transition-colors hover:bg-surface-muted hover:text-foreground sm:text-[0.95rem]"
+                className="rounded-lg px-2 py-2 text-sm text-muted transition-colors hover:bg-surface-muted hover:text-foreground sm:px-3 sm:text-[0.95rem]"
               >
                 Track
               </Link>
               <Link
                 href="/report"
-                className="rounded-lg bg-primary px-3.5 py-2 text-sm font-medium text-primary-contrast transition-colors hover:bg-primary-hover sm:px-4 sm:text-[0.95rem]"
+                className="rounded-lg bg-primary px-3 py-2 text-sm font-medium text-primary-contrast transition-colors hover:bg-primary-hover sm:px-4 sm:text-[0.95rem]"
               >
                 Report
+              </Link>
+
+              {/* Separates navigation from the account-level controls. */}
+              <span
+                className="mx-1 hidden h-6 w-px bg-border sm:block"
+                aria-hidden
+              />
+
+              <ThemeToggle />
+              <Link
+                href="/profile"
+                aria-label="Profile"
+                title="Profile"
+                className={iconButtonClass}
+              >
+                <UserIcon className="size-5" />
               </Link>
             </div>
           </nav>

@@ -88,35 +88,44 @@ body {
    One rule so every route lines up. Padding grows with the viewport instead of
    the content sitting in a narrow ribbon on a large display; the max-width
    stops line lengths becoming unreadable on an ultrawide.
+
+   It lives in the `components` layer on purpose. Unlayered CSS beats anything
+   in a layer, so as a plain rule its `max-width: 1600px` silently overrode the
+   `max-w-*` utility that single-column routes (report, track, profile) set on
+   the very same element — every one of them rendered full-bleed instead. In
+   the components layer, utilities win, which is the whole point of pairing a
+   base class with a per-page override.
 --------------------------------------------------------------------------- */
-.container-page {
-  width: 100%;
-  max-width: 1600px;
-  margin-inline: auto;
-  padding-inline: 1rem;
-}
-
-@media (min-width: 640px) {
+@layer components {
   .container-page {
-    padding-inline: 2rem;
+    width: 100%;
+    max-width: 1600px;
+    margin-inline: auto;
+    padding-inline: 1rem;
   }
-}
 
-@media (min-width: 1024px) {
-  .container-page {
-    padding-inline: 3rem;
+  @media (min-width: 640px) {
+    .container-page {
+      padding-inline: 2rem;
+    }
   }
-}
 
-@media (min-width: 1280px) {
-  .container-page {
-    padding-inline: 4rem;
+  @media (min-width: 1024px) {
+    .container-page {
+      padding-inline: 3rem;
+    }
   }
-}
 
-@media (min-width: 1536px) {
-  .container-page {
-    padding-inline: 5rem;
+  @media (min-width: 1280px) {
+    .container-page {
+      padding-inline: 4rem;
+    }
+  }
+
+  @media (min-width: 1536px) {
+    .container-page {
+      padding-inline: 5rem;
+    }
   }
 }
 
@@ -212,6 +221,55 @@ body {
 /* Anything past the eighth row appears with the eighth — an unbounded ramp
    would leave later items hidden for noticeably long. */
 .stagger > *:nth-child(n + 8) { animation-delay: 0.23s; }
+
+/* ---------------------------------------------------------------------------
+   Theme toggle icons.
+
+   The sun and moon are stacked and swapped here, not in React, using the same
+   media-query + `data-theme` pair as the colours above. That way the correct
+   icon is painted on the first frame: the component cannot know the theme
+   until after hydration, so a JS-driven icon would flash the wrong one.
+--------------------------------------------------------------------------- */
+.theme-icon {
+  position: absolute;
+  transition:
+    opacity 0.25s ease,
+    transform 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Light is the default: sun in place, moon swung out. */
+.theme-icon-sun {
+  opacity: 1;
+  transform: none;
+}
+
+.theme-icon-moon {
+  opacity: 0;
+  transform: rotate(-70deg) scale(0.4);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .theme-icon-sun {
+    opacity: 0;
+    transform: rotate(70deg) scale(0.4);
+  }
+
+  :root:not([data-theme]) .theme-icon-moon {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* An explicit choice wins over the OS in both directions. */
+:root[data-theme="dark"] .theme-icon-sun {
+  opacity: 0;
+  transform: rotate(70deg) scale(0.4);
+}
+
+:root[data-theme="dark"] .theme-icon-moon {
+  opacity: 1;
+  transform: none;
+}
 
 .skeleton {
   position: relative;

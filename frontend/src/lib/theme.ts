@@ -45,6 +45,12 @@ export function useThemeChoice(): ThemeChoice | null {
   return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
 }
 
+/** What is on screen right now — null until mount, like `useThemeChoice`. */
+export function useResolvedTheme(): "light" | "dark" | null {
+  const choice = useThemeChoice();
+  return choice === null ? null : resolveTheme(choice);
+}
+
 export function setTheme(choice: ThemeChoice) {
   const root = document.documentElement;
   if (choice === "system") {
@@ -63,6 +69,17 @@ export function setTheme(choice: ThemeChoice) {
     // page view, it just won't be remembered.
   }
   notify();
+}
+
+/**
+ * Flip light ↔ dark.
+ *
+ * Reads the current theme from the DOM at click time rather than from a
+ * rendered prop, so it is correct even if the click lands before hydration —
+ * and so "system" resolves to whatever the user is actually looking at.
+ */
+export function toggleTheme() {
+  setTheme(resolveTheme(getSnapshot()) === "dark" ? "light" : "dark");
 }
 
 /** What the user actually sees right now, resolving "system". */

@@ -78,10 +78,14 @@ the critical path. `INTERNAL_API_URL` is the server-to-server address;
 ## Theme
 
 Light and dark are defined once each via the CSS `light-dark()` function and
-driven by `color-scheme`. The app follows the operating system by default; the
-toggle in the hero switches to System / Light / Dark and persists the choice.
-An inline script applies the stored choice before first paint, so there is no
+driven by `color-scheme`. The app follows the operating system until you touch
+the toggle in the header, which then pins light or dark and remembers it. An
+inline script applies the stored choice before first paint, so there is no
 flash of the wrong theme.
+
+The sun/moon swap is done in CSS off the same `prefers-color-scheme` +
+`data-theme` pair as the colours, not in React — a component cannot know the
+theme until after hydration, so a JS-driven icon would flash the wrong one.
 
 ## API
 
@@ -158,6 +162,7 @@ Never edit a migration that has already run.
 | `/track` | Tracking-code lookup |
 | `/track/[trackingId]` | Report detail with status timeline |
 | `/map` | Live map with clustering and hotspot heatmap |
+| `/profile` | Placeholder — accounts arrive in Phase 6 |
 
 Tracking codes are normalised on entry — `blr-7f3k2q`, `7F3K2Q`, and
 `BLR-7F3K2Q` all resolve to the same report. Malformed or unknown codes return
@@ -170,12 +175,15 @@ cd frontend
 npm run test:e2e
 ```
 
-36 Playwright tests across Desktop Chrome and a Pixel 7 viewport (72 runs),
+39 Playwright tests across Desktop Chrome and a Pixel 7 viewport (78 runs),
 covering the full report → track loop with mocked geolocation, validation,
 routing, 404 handling, back navigation, theme switching, the photo picker, the
-map, and the PWA manifest — plus overflow checks at 390 / 820 / 1440 / 1920 px.
-Tests fail on any console error, page error, or failed network request, not
-just on missing text.
+map, and the PWA manifest — plus overflow checks at 390 / 820 / 1440 / 1920 px
+and a 360 px header check. Tests fail on any console error, page error, or
+failed network request, not just on missing text.
+
+One theme test runs with **JavaScript disabled entirely**, which is the only
+way to prove the sun/moon icon is chosen by CSS rather than after hydration.
 
 The map test asks MapLibre for `isStyleLoaded()` and the count of rendered
 features rather than inspecting pixels. That is deliberate: if MapLibre's web

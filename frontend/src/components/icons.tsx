@@ -118,12 +118,11 @@ export function MoonIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
-/** Half-filled circle — "follow the system setting". */
-export function ContrastIcon(props: SVGProps<SVGSVGElement>) {
+export function UserIcon(props: SVGProps<SVGSVGElement>) {
   return (
     <Icon {...props}>
-      <circle cx="12" cy="12" r="8.5" />
-      <path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" stroke="none" />
+      <circle cx="12" cy="8" r="3.75" />
+      <path d="M4.75 20a7.25 7.25 0 0 1 14.5 0" />
     </Icon>
   );
 }

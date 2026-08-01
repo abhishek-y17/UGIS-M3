@@ -67,6 +67,17 @@ test.describe("navigation and static routes", () => {
     await expect(page).toHaveURL(/\/$/);
   });
 
+  test("profile icon in the header routes to the profile page", async ({
+    page,
+  }) => {
+    await page.goto("/report");
+    await page.getByRole("link", { name: "Profile" }).click();
+    await expect(page).toHaveURL(/\/profile$/);
+    await expect(
+      page.getByRole("heading", { name: /accounts are on the way/i }),
+    ).toBeVisible();
+  });
+
   test("unknown route renders the 404 page", async ({ page }) => {
     const res = await page.goto("/this-route-does-not-exist");
     expect(res?.status()).toBe(404);
@@ -296,15 +307,22 @@ test.describe("theme", () => {
     }
   });
 
-  test("toggle overrides the system setting and persists", async ({
+  test("one button flips between light and dark, and it persists", async ({
     browser,
   }) => {
     const context = await browser.newContext({ colorScheme: "dark" });
     const page = await context.newPage();
     await page.goto("/");
 
-    await page.getByRole("radio", { name: "Light" }).click();
-    await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+    const toggle = page.getByTestId("theme-toggle");
+    const html = page.locator("html");
+
+    // Booted on the system setting, so the button offers the other one.
+    await expect(toggle).toHaveAccessibleName("Switch to light theme");
+
+    await toggle.click();
+    await expect(html).toHaveAttribute("data-theme", "light");
+    await expect(toggle).toHaveAccessibleName("Switch to dark theme");
 
     const bg = await page.evaluate(
       () => getComputedStyle(document.body).backgroundColor,
@@ -313,11 +331,35 @@ test.describe("theme", () => {
 
     // Survives a reload, and is applied before paint by the inline script.
     await page.reload();
-    await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+    await expect(html).toHaveAttribute("data-theme", "light");
 
-    // Back to system clears the override.
-    await page.getByRole("radio", { name: "System" }).click();
-    await expect(page.locator("html")).not.toHaveAttribute("data-theme", /.+/);
+    // And back the other way.
+    await toggle.click();
+    await expect(html).toHaveAttribute("data-theme", "dark");
+
+    await context.close();
+  });
+
+  test("the icon is chosen by CSS, so it is right on the first frame", async ({
+    browser,
+  }) => {
+    // A JS-driven icon can only be correct after hydration. This asserts the
+    // sun/moon swap survives with JavaScript disabled entirely.
+    const context = await browser.newContext({
+      colorScheme: "dark",
+      javaScriptEnabled: false,
+    });
+    const page = await context.newPage();
+    await page.goto("/");
+
+    const opacity = (selector: string) =>
+      page
+        .locator(selector)
+        .first()
+        .evaluate((el) => getComputedStyle(el).opacity);
+
+    expect(Number(await opacity(".theme-icon-moon"))).toBe(1);
+    expect(Number(await opacity(".theme-icon-sun"))).toBe(0);
 
     await context.close();
   });
@@ -470,7 +512,7 @@ test.describe("responsive layout", () => {
     test(`no horizontal overflow at ${name} (${width}px)`, async ({ page }) => {
       await page.setViewportSize({ width, height });
 
-      for (const path of ["/", "/report", "/track"]) {
+      for (const path of ["/", "/report", "/track", "/profile"]) {
         await page.goto(path);
         const overflow = await page.evaluate(() => {
           const doc = document.documentElement;
@@ -511,6 +553,33 @@ test.describe("responsive layout", () => {
 
     // Stacked: the lookup card sits below the heading.
     expect(lookup!.y).toBeGreaterThan(heading!.y + heading!.height);
+  });
+
+  test("header fits a small phone without wrapping or overflowing", async ({
+    page,
+  }) => {
+    // Three nav items plus the theme and profile controls is a lot for 360px.
+    await page.setViewportSize({ width: 360, height: 640 });
+    await page.goto("/");
+
+    const nav = page.getByRole("navigation");
+    const box = await nav.boundingBox();
+    expect(box!.height).toBeLessThanOrEqual(56);
+
+    const overflow = await page.evaluate(() => {
+      const doc = document.documentElement;
+      return doc.scrollWidth - doc.clientWidth;
+    });
+    expect(overflow).toBeLessThanOrEqual(1);
+
+    // Both controls stay tappable rather than being shrunk to fit.
+    for (const control of [
+      page.getByTestId("theme-toggle"),
+      page.getByRole("link", { name: "Profile" }),
+    ]) {
+      const size = await control.boundingBox();
+      expect(size!.height).toBeGreaterThanOrEqual(36);
+    }
   });
 
   test("primary actions stay reachable on a small phone", async ({ page }) => {

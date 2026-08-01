@@ -4,7 +4,6 @@ import {
   RecentReports,
   RecentReportsFallback,
 } from "@/components/RecentReports";
-import { ThemeToggle } from "@/components/ThemeToggle";
 import { TrackLookup } from "@/components/TrackLookup";
 import { CameraIcon, PinIcon, SearchIcon } from "@/components/icons";
 import { ButtonLink, Card } from "@/components/ui";
@@ -32,13 +31,10 @@ export default function Home() {
     <div className="container-page">
       <section className="grid items-center gap-10 py-10 sm:py-14 lg:grid-cols-12 lg:gap-16 lg:py-20 xl:py-24">
         <div className="lg:col-span-7 xl:col-span-7">
-          <div className="animate-rise flex flex-wrap items-center gap-3">
-            <p className="inline-flex items-center gap-2 rounded-full border border-border bg-surface px-3 py-1 text-xs text-muted sm:text-[0.8rem]">
-              <span className="size-1.5 rounded-full bg-primary" aria-hidden />
-              Bangalore · Greater Bengaluru Authority
-            </p>
-            <ThemeToggle />
-          </div>
+          <p className="animate-rise inline-flex items-center gap-2 rounded-full border border-border bg-surface px-3 py-1 text-xs text-muted sm:text-[0.8rem]">
+            <span className="size-1.5 rounded-full bg-primary" aria-hidden />
+            Bangalore · Greater Bengaluru Authority
+          </p>
 
           <h1
             className="animate-rise mt-5 text-balance text-[2.25rem] font-semibold leading-[1.05] tracking-tight sm:text-5xl lg:text-6xl xl:text-7xl"

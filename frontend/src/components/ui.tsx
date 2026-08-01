@@ -61,6 +61,15 @@ export function ButtonLink({
   );
 }
 
+/**
+ * Square icon control. Shared by the header's theme and profile buttons so a
+ * `<button>` and a `<Link>` sitting next to each other are pixel-identical.
+ */
+export const iconButtonClass =
+  "inline-flex size-9 shrink-0 items-center justify-center rounded-lg " +
+  "text-muted transition-all duration-200 active:scale-95 " +
+  "hover:bg-surface-muted hover:text-foreground sm:size-10";
+
 export function Card({
   className,
   ...props
