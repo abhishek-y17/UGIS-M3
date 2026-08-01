@@ -34,6 +34,9 @@ datasets/
 .vscode/
 *.iml
 
+# Claude Code local config
+.claude/
+
 # OS
 .DS_Store
 Thumbs.db
