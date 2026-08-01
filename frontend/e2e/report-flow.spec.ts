@@ -1,0 +1,235 @@
+import { expect, test, type Page } from "@playwright/test";
+
+const API = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8080";
+
+/** Somewhere in Bangalore, inside the region the backend accepts. */
+const MG_ROAD = { latitude: 12.9756, longitude: 77.6068 };
+
+/**
+ * Fails the test on any console error or failed request. Without this a page
+ * can look correct while throwing underneath.
+ */
+/**
+ * Alerts scoped to the page content. Next renders a route announcer with
+ * `role="alert"` outside <main>, which would otherwise match too.
+ */
+function alerts(page: Page) {
+  return page.locator("main").getByRole("alert");
+}
+
+function trackPageProblems(page: Page) {
+  const problems: string[] = [];
+  page.on("console", (msg) => {
+    if (msg.type() === "error") problems.push(`console: ${msg.text()}`);
+  });
+  page.on("pageerror", (err) => problems.push(`pageerror: ${err.message}`));
+  page.on("requestfailed", (req) => {
+    // Ignore aborts — navigating away legitimately cancels in-flight requests.
+    const failure = req.failure()?.errorText ?? "";
+    if (failure.includes("ABORTED")) return;
+    problems.push(`requestfailed: ${req.url()} ${failure}`);
+  });
+  return problems;
+}
+
+test.describe("navigation and static routes", () => {
+  test("home renders and links into both flows", async ({ page }) => {
+    const problems = trackPageProblems(page);
+    await page.goto("/");
+
+    await expect(
+      page.getByRole("heading", { name: /fix the street/i }),
+    ).toBeVisible();
+
+    await page.getByRole("link", { name: "Report an issue" }).first().click();
+    await expect(page).toHaveURL(/\/report$/);
+    await expect(
+      page.getByRole("heading", { name: "Report an issue" }),
+    ).toBeVisible();
+
+    await page.goto("/");
+    await page.getByRole("link", { name: "Track a report" }).first().click();
+    await expect(page).toHaveURL(/\/track$/);
+
+    expect(problems, problems.join("\n")).toEqual([]);
+  });
+
+  test("header links work from a nested route", async ({ page }) => {
+    await page.goto("/report");
+    await page.getByRole("link", { name: "Track", exact: true }).click();
+    await expect(page).toHaveURL(/\/track$/);
+    await page.getByRole("link", { name: "UGIS" }).click();
+    await expect(page).toHaveURL(/\/$/);
+  });
+
+  test("unknown route renders the 404 page", async ({ page }) => {
+    const res = await page.goto("/this-route-does-not-exist");
+    expect(res?.status()).toBe(404);
+    await expect(
+      page.getByRole("heading", { name: /couldn.t find that/i }),
+    ).toBeVisible();
+  });
+
+  test("PWA manifest is served and well-formed", async ({ request }) => {
+    const res = await request.get("/manifest.webmanifest");
+    expect(res.status()).toBe(200);
+    const manifest = await res.json();
+    expect(manifest.name).toContain("UGIS");
+    expect(manifest.display).toBe("standalone");
+    expect(manifest.icons.length).toBeGreaterThan(0);
+    expect(manifest.start_url).toBe("/");
+  });
+
+  test("icons referenced by the manifest actually exist", async ({ request }) => {
+    for (const path of ["/icon.svg", "/icon-192.png", "/icon-512.png"]) {
+      const res = await request.get(path);
+      expect(res.status(), `${path} should exist`).toBe(200);
+    }
+  });
+});
+
+test.describe("tracking lookup validation", () => {
+  test("rejects a malformed code without a round trip", async ({ page }) => {
+    await page.goto("/track");
+    await page.getByLabel("Tracking code").fill("nonsense");
+    await page.getByRole("button", { name: "Track" }).click();
+
+    await expect(alerts(page)).toContainText(/doesn.t look like/i);
+    await expect(page).toHaveURL(/\/track$/); // never navigated
+  });
+
+  test("requires a value", async ({ page }) => {
+    await page.goto("/track");
+    await page.getByRole("button", { name: "Track" }).click();
+    await expect(alerts(page)).toContainText(/enter the code/i);
+  });
+
+  test("a well-formed but unknown code renders 404", async ({ page }) => {
+    const res = await page.goto("/track/BLR-ZZZZZZ");
+    expect(res?.status()).toBe(404);
+    await expect(
+      page.getByRole("heading", { name: /couldn.t find that/i }),
+    ).toBeVisible();
+  });
+
+  test("normalises lowercase and missing prefix", async ({ page }) => {
+    await page.goto("/track");
+    await page.getByLabel("Tracking code").fill("zzzzzz");
+    await page.getByRole("button", { name: "Track" }).click();
+    // Normalised to BLR-ZZZZZZ, so it 404s rather than failing validation.
+    await expect(page).toHaveURL(/\/track\/BLR-ZZZZZZ$/);
+  });
+});
+
+test.describe("full report → track loop", () => {
+  test.use({
+    permissions: ["geolocation"],
+    geolocation: MG_ROAD,
+  });
+
+  test("submits a report and tracks it to the timeline", async ({
+    page,
+    context,
+  }) => {
+    const problems = trackPageProblems(page);
+
+    await page.goto("/report");
+
+    // Geolocation resolves from the mocked position.
+    await expect(page.getByText("Location captured")).toBeVisible();
+    await expect(page.getByText("12.9756, 77.6068")).toBeVisible();
+
+    await page.getByRole("button", { name: "Garbage" }).click();
+    await expect(page.getByRole("button", { name: "Garbage" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+
+    const description =
+      "End-to-end test report: garbage piled against the compound wall blocking the footpath.";
+    await page.getByLabel("Describe the issue").fill(description);
+    await page.getByLabel("Nearest landmark").fill("Near the park gate");
+
+    await page.getByRole("button", { name: "Submit report" }).click();
+
+    // Lands on the success screen with a real tracking code.
+    await page.waitForURL(/\/report\/submitted\/BLR-[0-9A-Z]{6}$/, {
+      timeout: 15_000,
+    });
+    await expect(
+      page.getByRole("heading", { name: "Report submitted" }),
+    ).toBeVisible();
+
+    const trackingId = page.url().split("/").pop()!;
+    expect(trackingId).toMatch(/^BLR-[0-9A-Z]{6}$/);
+
+    // Copy button writes the code to the clipboard.
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await page.getByRole("button", { name: "Copy code" }).click();
+    await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
+
+    // Follow through to tracking.
+    await page.getByRole("link", { name: "Track this report" }).click();
+    await page.waitForURL(new RegExp(`/track/${trackingId}$`));
+
+    await expect(page.getByText(trackingId).first()).toBeVisible();
+    await expect(page.getByText(description)).toBeVisible();
+    await expect(page.getByText("Near the park gate")).toBeVisible();
+
+    // Timeline shows Reported reached, Resolved not yet.
+    await expect(page.getByText("Reported").first()).toBeVisible();
+    await expect(page.getByText("In progress")).toBeVisible();
+    await expect(page.getByText("Resolved")).toBeVisible();
+
+    // The new report appears on the home list.
+    await page.goto("/");
+    await expect(
+      page.getByRole("heading", { name: "Recent reports" }),
+    ).toBeVisible();
+    await expect(page.getByText(trackingId)).toBeVisible();
+
+    expect(problems, problems.join("\n")).toEqual([]);
+  });
+
+  test("blocks submission when the description is too short", async ({
+    page,
+  }) => {
+    await page.goto("/report");
+    await expect(page.getByText("Location captured")).toBeVisible();
+
+    await page.getByLabel("Describe the issue").fill("short");
+    await page.getByRole("button", { name: "Submit report" }).click();
+
+    await expect(alerts(page).first()).toContainText(/at least 10 characters/i);
+    await expect(page).toHaveURL(/\/report$/);
+  });
+});
+
+test.describe("geolocation denied", () => {
+  test.use({ permissions: [] });
+
+  test("shows a recoverable error and blocks submission", async ({ page }) => {
+    await page.goto("/report");
+
+    await expect(page.getByText(/permission was denied|couldn.t be determined/i))
+      .toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+
+    await page
+      .getByLabel("Describe the issue")
+      .fill("A long enough description to pass validation checks.");
+    await page.getByRole("button", { name: "Submit report" }).click();
+
+    await expect(alerts(page).first()).toContainText(/need your location/i);
+  });
+});
+
+test.describe("API contract", () => {
+  test("health endpoint is reachable from the browser origin", async ({
+    request,
+  }) => {
+    const res = await request.get(`${API}/api/health`);
+    expect(res.status()).toBe(200);
+    expect((await res.json()).status).toBe("UP");
+  });
+});

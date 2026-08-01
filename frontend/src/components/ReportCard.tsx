@@ -1,0 +1,80 @@
+"use client";
+
+import Link from "next/link";
+
+import { photoUrl, type ComplaintSummary } from "@/lib/api";
+import { ISSUE_LABELS, formatCoords, timeAgo } from "@/lib/format";
+import { useTick } from "@/lib/useTick";
+import { PinIcon } from "./icons";
+import { StatusPill } from "./ui";
+
+/**
+ * Row in the reports list. Mirrors the NammaPothole card: thumbnail, code,
+ * coordinates, relative time, status.
+ *
+ * Client-side because `timeAgo` depends on the current clock — rendering it on
+ * the server would produce a different string than the client and trip a
+ * hydration mismatch. `useTick` returns null until mount, then refreshes the
+ * label once a minute so it stays honest on a long-lived page.
+ */
+export function ReportCard({ report }: { report: ComplaintSummary }) {
+  const tick = useTick();
+  const relative = tick === null ? null : timeAgo(report.createdAt);
+
+  return (
+    <Link
+      href={`/track/${report.trackingId}`}
+      className="group flex items-center gap-3.5 rounded-xl border border-border bg-surface p-3 transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/35 hover:shadow-[var(--shadow-card)]"
+    >
+      <div className="size-14 shrink-0 overflow-hidden rounded-lg bg-surface-muted">
+        {report.thumbnailUrl ? (
+          // Plain <img>: photo hosts vary (local disk now, R2 later) and
+          // next/image would need each one allow-listed.
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={photoUrl(report.thumbnailUrl)}
+            alt=""
+            loading="lazy"
+            className="size-full object-cover transition-transform duration-300 group-hover:scale-105"
+          />
+        ) : (
+          <div className="flex size-full items-center justify-center text-muted/50">
+            <PinIcon className="size-5" />
+          </div>
+        )}
+      </div>
+
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-2">
+          <span className="font-mono text-sm font-medium">
+            {report.trackingId}
+          </span>
+          <span className="rounded-md bg-surface-muted px-1.5 py-0.5 text-[0.7rem] text-muted">
+            {ISSUE_LABELS[report.issueType]}
+          </span>
+        </div>
+        <p className="mt-1 truncate text-xs text-muted">
+          {report.addressText ?? formatCoords(report.latitude, report.longitude)}
+        </p>
+        {relative && (
+          <p className="animate-fade mt-0.5 text-xs text-muted/80">{relative}</p>
+        )}
+      </div>
+
+      <StatusPill status={report.status} className="shrink-0" />
+    </Link>
+  );
+}
+
+export function ReportCardSkeleton() {
+  return (
+    <div className="flex items-center gap-3.5 rounded-xl border border-border bg-surface p-3">
+      <div className="skeleton size-14 shrink-0 rounded-lg" />
+      <div className="flex-1 space-y-2">
+        <div className="skeleton h-4 w-28 rounded" />
+        <div className="skeleton h-3 w-40 rounded" />
+      </div>
+      <div className="skeleton h-6 w-20 rounded-full" />
+    </div>
+  );
+}

@@ -129,10 +129,40 @@ lat/lng at the database boundary.
 Schema changes go in new `backend/src/main/resources/db/migration/V*.sql` files.
 Never edit a migration that has already run.
 
+## Routes
+
+| Route | What it does |
+|---|---|
+| `/` | Landing page with live recent reports |
+| `/report` | Camera capture, geolocation, and submission |
+| `/report/submitted/[trackingId]` | Confirmation with the copyable code |
+| `/track` | Tracking-code lookup |
+| `/track/[trackingId]` | Report detail with status timeline |
+
+Tracking codes are normalised on entry — `blr-7f3k2q`, `7F3K2Q`, and
+`BLR-7F3K2Q` all resolve to the same report. Malformed or unknown codes return
+a real HTTP 404, not a 200 with an error page.
+
+## Testing
+
+```bash
+cd frontend
+npm run test:e2e
+```
+
+26 Playwright tests across Desktop Chrome and a Pixel 7 viewport, covering the
+full report → track loop with mocked geolocation, validation, routing, 404
+handling, and the PWA manifest. Tests fail on any console error, page error, or
+failed network request — not just on missing text.
+
 ## Status
 
-Roadmap Phase 0 and Phase 1.1–1.3 are complete: schema, REST API, and photo
-upload. The report and track UI (1.4, 1.5), PWA packaging (1.6), and the map
-(Phase 2) are not built yet.
+Roadmap **Phase 0 and Phase 1 are complete**: schema, REST API, photo upload,
+and the report → track UI. Installable as a PWA.
 
-The database ships **empty** — there is no seed data, by design.
+Not built yet: service worker / offline caching, reverse geocoding for the
+address field, any way to advance a report past `REPORTED` (needs the admin
+side, Phase 7), and the map (Phase 2).
+
+The database ships **empty** — there is no seed data, by design. The first
+report you submit is the first row.
