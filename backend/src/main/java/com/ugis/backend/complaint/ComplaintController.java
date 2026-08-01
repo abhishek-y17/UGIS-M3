@@ -1,0 +1,77 @@
+package com.ugis.backend.complaint;
+
+import java.util.List;
+import java.util.Map;
+
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import com.ugis.backend.complaint.dto.ComplaintResponse;
+import com.ugis.backend.complaint.dto.ComplaintSummary;
+import com.ugis.backend.complaint.dto.CreateComplaintRequest;
+
+import jakarta.validation.Valid;
+
+@RestController
+@RequestMapping("/api/complaints")
+public class ComplaintController {
+
+	private static final int MAX_PAGE_SIZE = 100;
+
+	private final ComplaintService service;
+
+	public ComplaintController(ComplaintService service) {
+		this.service = service;
+	}
+
+	/** 1.2.5 — create a report and hand back its tracking ID. */
+	@PostMapping
+	public ResponseEntity<ComplaintResponse> create(@Valid @RequestBody CreateComplaintRequest request) {
+		ComplaintResponse created = service.create(request);
+		return ResponseEntity
+				.status(HttpStatus.CREATED)
+				.header(HttpHeaders.LOCATION, "/api/complaints/" + created.trackingId())
+				.body(created);
+	}
+
+	/** 1.2.6 — track a report by the code shown after submission. */
+	@GetMapping("/{trackingId}")
+	public ComplaintResponse getByTrackingId(@PathVariable String trackingId) {
+		return service.findByTrackingId(trackingId);
+	}
+
+	/** 1.2.7 — list reports, newest first. Includes lat/lng for the map. */
+	@GetMapping
+	public Map<String, Object> list(
+			@RequestParam(required = false) ComplaintStatus status,
+			@RequestParam(defaultValue = "0") int page,
+			@RequestParam(defaultValue = "20") int size) {
+
+		PageRequest pageable = PageRequest.of(
+				Math.max(page, 0),
+				Math.clamp(size, 1, MAX_PAGE_SIZE),
+				Sort.by(Sort.Direction.DESC, "createdAt"));
+
+		Page<ComplaintSummary> result = service.list(status, pageable);
+		List<ComplaintSummary> items = result.getContent();
+
+		return Map.of(
+				"items", items,
+				"page", result.getNumber(),
+				"size", result.getSize(),
+				"totalItems", result.getTotalElements(),
+				"totalPages", result.getTotalPages(),
+				"hasMore", result.hasNext());
+	}
+}

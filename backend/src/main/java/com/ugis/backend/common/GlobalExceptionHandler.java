@@ -1,0 +1,65 @@
+package com.ugis.backend.common;
+
+import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.TreeMap;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+
+import lombok.extern.slf4j.Slf4j;
+
+/**
+ * Turns exceptions into a consistent JSON shape so the frontend can render a
+ * useful message instead of a stack trace.
+ */
+@RestControllerAdvice
+@Slf4j
+public class GlobalExceptionHandler {
+
+	@ExceptionHandler(NotFoundException.class)
+	public ResponseEntity<Map<String, Object>> handleNotFound(NotFoundException ex) {
+		return build(HttpStatus.NOT_FOUND, ex.getMessage(), null);
+	}
+
+	/** Field-level validation failures — surfaced per field for inline UI errors. */
+	@ExceptionHandler(MethodArgumentNotValidException.class)
+	public ResponseEntity<Map<String, Object>> handleValidation(MethodArgumentNotValidException ex) {
+		Map<String, String> fieldErrors = new TreeMap<>();
+		ex.getBindingResult().getFieldErrors().forEach(error ->
+				fieldErrors.putIfAbsent(error.getField(), error.getDefaultMessage()));
+		return build(HttpStatus.BAD_REQUEST, "Some fields need attention", fieldErrors);
+	}
+
+	/** Malformed JSON, or an unparseable enum value. */
+	@ExceptionHandler(HttpMessageNotReadableException.class)
+	public ResponseEntity<Map<String, Object>> handleUnreadable(HttpMessageNotReadableException ex) {
+		log.debug("Unreadable request body", ex);
+		return build(HttpStatus.BAD_REQUEST, "Request body could not be read", null);
+	}
+
+	@ExceptionHandler(Exception.class)
+	public ResponseEntity<Map<String, Object>> handleUnexpected(Exception ex) {
+		// Log the detail, return a generic message — internals never leak to clients.
+		log.error("Unhandled exception", ex);
+		return build(HttpStatus.INTERNAL_SERVER_ERROR, "Something went wrong on our side", null);
+	}
+
+	private ResponseEntity<Map<String, Object>> build(HttpStatus status, String message,
+			Map<String, String> fieldErrors) {
+		Map<String, Object> body = new LinkedHashMap<>();
+		body.put("timestamp", Instant.now().toString());
+		body.put("status", status.value());
+		body.put("error", status.getReasonPhrase());
+		body.put("message", message);
+		if (fieldErrors != null && !fieldErrors.isEmpty()) {
+			body.put("fieldErrors", fieldErrors);
+		}
+		return ResponseEntity.status(status).body(body);
+	}
+}
