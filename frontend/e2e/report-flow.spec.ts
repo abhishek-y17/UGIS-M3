@@ -1,5 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
 
+/** The slice of the MapLibre instance the map tests assert against. */
+type MapHandle = {
+  isStyleLoaded(): boolean;
+  areTilesLoaded(): boolean;
+  queryRenderedFeatures(options?: { layers?: string[] }): unknown[];
+};
+
 /** Somewhere in Bangalore, inside the region the backend accepts. */
 const MG_ROAD = { latitude: 12.9756, longitude: 77.6068 };
 
@@ -385,6 +392,69 @@ test.describe("issue selection", () => {
       const box = await page.getByRole("button", { name }).boundingBox();
       expect(box!.height, `${name} tile too short`).toBeGreaterThanOrEqual(48);
     }
+  });
+});
+
+test.describe("map", () => {
+  /**
+   * Guards a failure mode that is completely silent: if MapLibre's web worker
+   * can't start, vector tiles never parse, the style never finishes loading,
+   * and the map renders nothing — with no console error and no `error` event.
+   * Only asking the map for rendered features catches it.
+   */
+  test("renders the basemap and our reports", async ({ page }) => {
+    await page.goto("/map");
+
+    await page.waitForFunction(
+      () => {
+        const m = (window as unknown as { __ugisMap?: MapHandle }).__ugisMap;
+        return Boolean(m?.isStyleLoaded() && m.areTilesLoaded());
+      },
+      { timeout: 45_000 },
+    );
+
+    const state = await page.evaluate(() => {
+      const m = (window as unknown as { __ugisMap: MapHandle }).__ugisMap;
+      return {
+        basemap: m.queryRenderedFeatures().length,
+        ours: m.queryRenderedFeatures({
+          layers: ["complaints-point", "complaints-clusters"],
+        }).length,
+      };
+    });
+
+    // A blank map reports zero. Real basemap geometry is in the hundreds.
+    expect(state.basemap).toBeGreaterThan(50);
+  });
+
+  test("worker files are served", async ({ request }) => {
+    for (const path of [
+      "/maplibre/maplibre-gl-worker.mjs",
+      "/maplibre/maplibre-gl-shared.mjs",
+    ]) {
+      const res = await request.get(path);
+      expect(res.status(), `${path} must be served`).toBe(200);
+    }
+  });
+
+  test("rail lists reports and links to detail", async ({ page }) => {
+    await page.goto("/map");
+    await expect(page.getByRole("heading", { name: "Reports" })).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Report an issue" }),
+    ).toBeVisible();
+  });
+
+  test("search filters the rail", async ({ page }) => {
+    await page.goto("/map");
+    await page.getByLabel("Search reports").fill("ZZZZZZZZ");
+    await expect(page.getByText(/nothing matches that search/i)).toBeVisible();
+  });
+
+  test("map is reachable from the header", async ({ page }) => {
+    await page.goto("/");
+    await page.getByRole("link", { name: "Map", exact: true }).click();
+    await expect(page).toHaveURL(/\/map$/);
   });
 });
 

@@ -233,6 +233,76 @@ body {
   animation: shimmer 1.6s infinite;
 }
 
+/* ---------------------------------------------------------------------------
+   Map popups.
+
+   MapLibre renders these outside React, so they're styled here against the
+   same tokens rather than with utility classes.
+--------------------------------------------------------------------------- */
+.ugis-popup .maplibregl-popup-content {
+  padding: 0.75rem;
+  border-radius: 0.9rem;
+  background: var(--surface);
+  color: var(--foreground);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-lift);
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+}
+
+.ugis-popup .maplibregl-popup-tip {
+  border-top-color: var(--surface);
+  border-bottom-color: var(--surface);
+}
+
+.ugis-popup .maplibregl-popup-close-button {
+  color: var(--muted);
+  font-size: 1.1rem;
+  padding: 0 0.35rem;
+}
+
+.ugis-popup-img {
+  width: 100%;
+  height: 6.5rem;
+  object-fit: cover;
+  border-radius: 0.6rem;
+  margin-bottom: 0.5rem;
+  background: var(--surface-muted);
+}
+
+.ugis-popup-id {
+  font-family: var(--font-geist-mono), monospace;
+  font-weight: 600;
+  font-size: 0.875rem;
+}
+
+.ugis-popup-meta {
+  font-size: 0.75rem;
+  color: var(--muted);
+  margin-top: 0.15rem;
+}
+
+.ugis-popup-link {
+  display: inline-block;
+  margin-top: 0.5rem;
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--primary);
+}
+
+.ugis-popup-link:hover {
+  text-decoration: underline;
+}
+
+/* The attribution control inherits a white background by default. */
+.maplibregl-ctrl-attrib {
+  background: color-mix(in oklab, var(--surface) 88%, transparent) !important;
+  color: var(--muted);
+}
+
+.maplibregl-ctrl-attrib a {
+  color: var(--muted);
+}
+
 /* Removes the blue tap flash on Android without disabling focus styles. */
 @media (pointer: coarse) {
   :where(a, button, label, [role="button"]) {

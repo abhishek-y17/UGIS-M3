@@ -22,6 +22,7 @@ import org.springframework.web.multipart.MultipartFile;
 import com.ugis.backend.complaint.dto.ComplaintResponse;
 import com.ugis.backend.complaint.dto.ComplaintSummary;
 import com.ugis.backend.complaint.dto.CreateComplaintRequest;
+import com.ugis.backend.complaint.dto.GeoJson;
 
 import jakarta.validation.Valid;
 
@@ -30,6 +31,12 @@ import jakarta.validation.Valid;
 public class ComplaintController {
 
 	private static final int MAX_PAGE_SIZE = 100;
+
+	/**
+	 * Upper bound on features in one map response. Clustering happens in the
+	 * browser, so this is about payload size, not what the map can draw.
+	 */
+	private static final int MAX_MAP_FEATURES = 5000;
 
 	private final ComplaintService service;
 
@@ -64,6 +71,37 @@ public class ComplaintController {
 	@GetMapping("/{trackingId}")
 	public ComplaintResponse getByTrackingId(@PathVariable String trackingId) {
 		return service.findByTrackingId(trackingId);
+	}
+
+	/**
+	 * 2.1.2 — map data as GeoJSON, consumed directly by MapLibre's clustering
+	 * and heatmap layers.
+	 *
+	 * <p>Pass all four bounds to restrict to a viewport; omit them for
+	 * everything (capped). Partial bounds are ignored rather than guessed at.
+	 */
+	@GetMapping("/geojson")
+	public GeoJson.FeatureCollection geojson(
+			@RequestParam(required = false) Double minLng,
+			@RequestParam(required = false) Double minLat,
+			@RequestParam(required = false) Double maxLng,
+			@RequestParam(required = false) Double maxLat,
+			@RequestParam(defaultValue = "2000") int limit) {
+
+		ComplaintService.BoundingBox bounds = null;
+		if (minLng != null && minLat != null && maxLng != null && maxLat != null) {
+			bounds = new ComplaintService.BoundingBox(
+					minLng.doubleValue(), minLat.doubleValue(),
+					maxLng.doubleValue(), maxLat.doubleValue());
+		}
+
+		return service.mapFeatures(bounds, Math.clamp(limit, 1, MAX_MAP_FEATURES));
+	}
+
+	/** Counts for the map's floating stat pill. */
+	@GetMapping("/stats")
+	public Map<String, Long> stats() {
+		return service.statusCounts();
 	}
 
 	/** 1.2.7 — list reports, newest first. Includes lat/lng for the map. */

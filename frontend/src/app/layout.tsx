@@ -72,6 +72,12 @@ export default function RootLayout({
             </Link>
             <div className="flex items-center gap-1 sm:gap-2">
               <Link
+                href="/map"
+                className="rounded-lg px-3 py-2 text-sm text-muted transition-colors hover:bg-surface-muted hover:text-foreground sm:text-[0.95rem]"
+              >
+                Map
+              </Link>
+              <Link
                 href="/track"
                 className="rounded-lg px-3 py-2 text-sm text-muted transition-colors hover:bg-surface-muted hover:text-foreground sm:text-[0.95rem]"
               >

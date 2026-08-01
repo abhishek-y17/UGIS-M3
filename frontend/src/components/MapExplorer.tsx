@@ -1,0 +1,257 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useMemo, useRef, useState } from "react";
+
+import { ISSUE_LABELS, formatCoords, timeAgo } from "@/lib/format";
+import {
+  EMPTY_COLLECTION,
+  fetchMapFeatures,
+  type FeatureCollection,
+} from "@/lib/map";
+import { resolveTheme, useThemeChoice } from "@/lib/theme";
+import { useTick } from "@/lib/useTick";
+import { MapView } from "./MapView";
+import { InboxIcon, PinIcon, SearchIcon } from "./icons";
+import { ButtonLink, Skeleton, StatusPill, cx, inputClass } from "./ui";
+
+type Load =
+  | { kind: "loading" }
+  | { kind: "ready"; data: FeatureCollection }
+  | { kind: "error"; message: string };
+
+/**
+ * The map screen: a scrollable report rail beside a full-bleed map, mirroring
+ * the NammaPothole layout. On a phone the rail becomes a sheet below the map.
+ */
+export function MapExplorer() {
+  const [load, setLoad] = useState<Load>({ kind: "loading" });
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const listRef = useRef<HTMLUListElement>(null);
+
+  const themeChoice = useThemeChoice();
+  // `null` until mount; the map is only created once a real theme is known so
+  // it never has to swap basemaps on first paint.
+  const theme = themeChoice === null ? null : resolveTheme(themeChoice);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchMapFeatures(controller.signal)
+      .then((data) => setLoad({ kind: "ready", data }))
+      .catch((err: unknown) => {
+        if (err instanceof DOMException && err.name === "AbortError") return;
+        setLoad({
+          kind: "error",
+          message:
+            err instanceof Error ? err.message : "Could not load map data",
+        });
+      });
+    return () => controller.abort();
+  }, []);
+
+  const data = load.kind === "ready" ? load.data : EMPTY_COLLECTION;
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toUpperCase();
+    if (!q) return data.features;
+    return data.features.filter((f) => {
+      const p = f.properties;
+      return (
+        p.trackingId.includes(q) ||
+        (p.addressText ?? "").toUpperCase().includes(q) ||
+        ISSUE_LABELS[p.issueType].toUpperCase().includes(q)
+      );
+    });
+  }, [data, query]);
+
+  return (
+    <div className="flex flex-col lg:h-[calc(100dvh-4rem)] lg:flex-row">
+      {/* Rail */}
+      <aside className="order-2 flex w-full shrink-0 flex-col border-border lg:order-1 lg:w-[380px] lg:border-r xl:w-[420px]">
+        <div className="border-b border-border p-4">
+          <div className="relative">
+            <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted">
+              <SearchIcon className="size-4" />
+            </span>
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search by code, area, or type"
+              aria-label="Search reports"
+              className={cx(inputClass, "pl-10")}
+            />
+          </div>
+        </div>
+
+        <div className="flex items-baseline justify-between border-b border-border px-4 py-3">
+          <h2 className="font-semibold tracking-tight">Reports</h2>
+          <span className="text-sm text-muted">
+            {load.kind === "ready" ? `${filtered.length} shown` : "…"}
+          </span>
+        </div>
+
+        <ul
+          ref={listRef}
+          className="flex-1 divide-y divide-border overflow-y-auto lg:min-h-0"
+        >
+          {load.kind === "loading" &&
+            Array.from({ length: 5 }, (_, i) => (
+              <li key={i} className="flex items-center gap-3 p-4">
+                <Skeleton className="size-12 shrink-0 rounded-lg" />
+                <div className="flex-1 space-y-2">
+                  <Skeleton className="h-4 w-28" />
+                  <Skeleton className="h-3 w-40" />
+                </div>
+              </li>
+            ))}
+
+          {load.kind === "error" && (
+            <li className="p-6 text-center text-sm text-muted">
+              {load.message}
+            </li>
+          )}
+
+          {load.kind === "ready" && filtered.length === 0 && (
+            <li className="px-6 py-14 text-center">
+              <span className="mx-auto mb-3 flex size-12 items-center justify-center rounded-2xl bg-primary-soft text-primary">
+                <InboxIcon />
+              </span>
+              <p className="font-medium">
+                {query ? "Nothing matches that search" : "No reports yet"}
+              </p>
+              <p className="mt-1.5 text-sm text-muted">
+                {query
+                  ? "Try a tracking code, area, or issue type."
+                  : "The first report will appear here the moment it's submitted."}
+              </p>
+              {!query && (
+                <ButtonLink href="/report" className="mt-5">
+                  Report the first issue
+                </ButtonLink>
+              )}
+            </li>
+          )}
+
+          {load.kind === "ready" &&
+            filtered.map((feature) => (
+              <ReportRow
+                key={feature.properties.trackingId}
+                feature={feature}
+                selected={feature.properties.trackingId === selectedId}
+                onSelect={setSelectedId}
+              />
+            ))}
+        </ul>
+
+        <div className="border-t border-border p-4">
+          <ButtonLink href="/report" size="lg" className="w-full">
+            Report an issue
+          </ButtonLink>
+        </div>
+      </aside>
+
+      {/* Map */}
+      <div className="relative order-1 h-[52vh] w-full lg:order-2 lg:h-auto lg:flex-1">
+        {theme === null ? (
+          <div className="skeleton size-full" />
+        ) : (
+          <MapView
+            data={data}
+            theme={theme}
+            selectedId={selectedId}
+            onSelect={setSelectedId}
+          />
+        )}
+
+        {load.kind === "ready" && (
+          <div className="pointer-events-none absolute left-4 top-4 z-10">
+            <span className="pointer-events-auto inline-flex items-center gap-2 rounded-full border border-border bg-background/90 px-3.5 py-2 text-sm shadow-[var(--shadow-card)] backdrop-blur">
+              <span className="size-2 rounded-full bg-primary" aria-hidden />
+              <strong className="font-semibold tabular-nums">
+                {data.features.length}
+              </strong>
+              <span className="text-muted">
+                {data.features.length === 1 ? "report" : "reports"}
+              </span>
+            </span>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ReportRow({
+  feature,
+  selected,
+  onSelect,
+}: {
+  feature: FeatureCollection["features"][number];
+  selected: boolean;
+  onSelect: (id: string) => void;
+}) {
+  const p = feature.properties;
+  const tick = useTick();
+  const relative = tick === null ? null : timeAgo(p.createdAt);
+  const [lng, lat] = feature.geometry.coordinates;
+
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={() => onSelect(p.trackingId)}
+        aria-current={selected}
+        className={cx(
+          "flex w-full items-center gap-3 p-4 text-left transition-colors",
+          selected ? "bg-primary-soft" : "hover:bg-surface-muted",
+        )}
+      >
+        <span className="size-12 shrink-0 overflow-hidden rounded-lg bg-surface-muted">
+          {p.thumbnailUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={p.thumbnailUrl}
+              alt=""
+              loading="lazy"
+              className="size-full object-cover"
+            />
+          ) : (
+            <span className="flex size-full items-center justify-center text-muted/50">
+              <PinIcon className="size-5" />
+            </span>
+          )}
+        </span>
+
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-2">
+            <span className="font-mono text-sm font-medium">{p.trackingId}</span>
+            <span className="rounded-md bg-surface-muted px-1.5 py-0.5 text-[0.7rem] text-muted">
+              {ISSUE_LABELS[p.issueType]}
+            </span>
+          </span>
+          <span className="mt-1 block truncate text-xs text-muted">
+            {p.addressText ?? formatCoords(lat, lng)}
+          </span>
+          {relative && (
+            <span className="mt-0.5 block text-xs text-muted/80">{relative}</span>
+          )}
+        </span>
+
+        <StatusPill status={p.status} className="shrink-0" />
+      </button>
+
+      {selected && (
+        <div className="animate-fade px-4 pb-4">
+          <Link
+            href={`/track/${p.trackingId}`}
+            className="text-sm font-medium text-primary hover:underline"
+          >
+            View full report →
+          </Link>
+        </div>
+      )}
+    </li>
+  );
+}

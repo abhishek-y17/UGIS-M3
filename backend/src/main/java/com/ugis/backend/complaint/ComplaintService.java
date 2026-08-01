@@ -1,10 +1,15 @@
 package com.ugis.backend.complaint;
 
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
 import org.locationtech.jts.geom.Coordinate;
 import org.locationtech.jts.geom.GeometryFactory;
 import org.locationtech.jts.geom.Point;
 import org.locationtech.jts.geom.PrecisionModel;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -15,6 +20,7 @@ import com.ugis.backend.storage.PhotoStorage;
 import com.ugis.backend.complaint.dto.ComplaintResponse;
 import com.ugis.backend.complaint.dto.ComplaintSummary;
 import com.ugis.backend.complaint.dto.CreateComplaintRequest;
+import com.ugis.backend.complaint.dto.GeoJson;
 import com.ugis.backend.user.User;
 import com.ugis.backend.user.UserRepository;
 
@@ -87,6 +93,38 @@ public class ComplaintService {
 	@Transactional(readOnly = true)
 	public long count() {
 		return complaints.count();
+	}
+
+	/**
+	 * Map data as GeoJSON. Optionally restricted to a viewport, which lets the
+	 * GIST index do the filtering rather than shipping every row to the client.
+	 *
+	 * <p>The result is capped so a wide zoom-out can't try to serialise the
+	 * whole table into one response.
+	 */
+	@Transactional(readOnly = true)
+	public GeoJson.FeatureCollection mapFeatures(BoundingBox bounds, int limit) {
+		Pageable cap = PageRequest.of(0, limit);
+		List<Complaint> found = (bounds == null)
+				? complaints.findBy(cap)
+				: complaints.findWithinBounds(
+						bounds.minLng(), bounds.minLat(),
+						bounds.maxLng(), bounds.maxLat(), cap);
+		return GeoJson.FeatureCollection.of(found);
+	}
+
+	@Transactional(readOnly = true)
+	public Map<String, Long> statusCounts() {
+		Map<String, Long> counts = new LinkedHashMap<>();
+		counts.put("total", complaints.count());
+		for (ComplaintStatus status : ComplaintStatus.values()) {
+			counts.put(status.name(), complaints.countByStatus(status));
+		}
+		return counts;
+	}
+
+	/** A map viewport, in WGS-84 degrees. */
+	public record BoundingBox(double minLng, double minLat, double maxLng, double maxLat) {
 	}
 
 	/**

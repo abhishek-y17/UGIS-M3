@@ -94,6 +94,8 @@ Base URL `http://localhost:8080` when calling the backend directly.
 | `GET` | `/api/complaints/{trackingId}` | fetch one report (case-insensitive) |
 | `GET` | `/api/complaints` | list reports, paged, newest first |
 | `POST` | `/api/complaints/{trackingId}/photo` | attach a photo (multipart `file`) |
+| `GET` | `/api/complaints/geojson` | map data as GeoJSON, optional bbox |
+| `GET` | `/api/complaints/stats` | counts by status |
 
 Create a report:
 
@@ -155,6 +157,7 @@ Never edit a migration that has already run.
 | `/report/submitted/[trackingId]` | Confirmation with the copyable code |
 | `/track` | Tracking-code lookup |
 | `/track/[trackingId]` | Report detail with status timeline |
+| `/map` | Live map with clustering and hotspot heatmap |
 
 Tracking codes are normalised on entry — `blr-7f3k2q`, `7F3K2Q`, and
 `BLR-7F3K2Q` all resolve to the same report. Malformed or unknown codes return
@@ -167,21 +170,28 @@ cd frontend
 npm run test:e2e
 ```
 
-31 Playwright tests across Desktop Chrome and a Pixel 7 viewport (62 runs),
+36 Playwright tests across Desktop Chrome and a Pixel 7 viewport (72 runs),
 covering the full report → track loop with mocked geolocation, validation,
-routing, 404 handling, back navigation, theme switching, the photo picker, and
-the PWA manifest — plus overflow checks at 390 / 820 / 1440 / 1920 px. Tests
-fail on any console error, page error, or failed network request, not just on
-missing text.
+routing, 404 handling, back navigation, theme switching, the photo picker, the
+map, and the PWA manifest — plus overflow checks at 390 / 820 / 1440 / 1920 px.
+Tests fail on any console error, page error, or failed network request, not
+just on missing text.
+
+The map test asks MapLibre for `isStyleLoaded()` and the count of rendered
+features rather than inspecting pixels. That is deliberate: if MapLibre's web
+worker fails to start, the map renders **nothing** while reporting no error and
+serving tiles with HTTP 200 — a pixel check would pass a blank map.
 
 ## Status
 
-Roadmap **Phase 0 and Phase 1 are complete**: schema, REST API, photo upload,
-and the report → track UI. Installable as a PWA.
+Roadmap **Phase 0, Phase 1, and Phase 2.1–2.2 are complete**: schema, REST API,
+photo upload, the report → track UI, and the live map with clustering and a
+hotspot heatmap. Installable as a PWA.
 
-Not built yet: service worker / offline caching, reverse geocoding for the
-address field, any way to advance a report past `REPORTED` (needs the admin
-side, Phase 7), and the map (Phase 2).
+Not built yet: ward boundaries and `ST_Contains` auto-routing (2.3, needs GBA
+ward GeoJSON sourced externally), `ST_ClusterDBSCAN` hotspot detection (2.4),
+service worker / offline caching, reverse geocoding for the address field, and
+any way to advance a report past `REPORTED` (needs the admin side, Phase 7).
 
 The database ships **empty** — there is no seed data, by design. The first
 report you submit is the first row.
