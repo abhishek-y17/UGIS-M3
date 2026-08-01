@@ -37,6 +37,9 @@ datasets/
 # Claude Code local config
 .claude/
 
+# Local planning notes (kept on disk, not published)
+docs/roadmap.md
+
 # OS
 .DS_Store
 Thumbs.db
