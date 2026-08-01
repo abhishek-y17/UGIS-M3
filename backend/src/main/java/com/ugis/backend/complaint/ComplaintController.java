@@ -8,6 +8,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -16,6 +17,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 import com.ugis.backend.complaint.dto.ComplaintResponse;
 import com.ugis.backend.complaint.dto.ComplaintSummary;
@@ -43,6 +45,19 @@ public class ComplaintController {
 				.status(HttpStatus.CREATED)
 				.header(HttpHeaders.LOCATION, "/api/complaints/" + created.trackingId())
 				.body(created);
+	}
+
+	/**
+	 * 1.3.3 — attach a photo to a report.
+	 *
+	 * <p>Keyed by tracking ID rather than the internal UUID so the whole public
+	 * API speaks one identifier.
+	 */
+	@PostMapping(path = "/{trackingId}/photo", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+	public ComplaintResponse uploadPhoto(
+			@PathVariable String trackingId,
+			@RequestParam("file") MultipartFile file) {
+		return service.attachPhoto(trackingId, file);
 	}
 
 	/** 1.2.6 — track a report by the code shown after submission. */

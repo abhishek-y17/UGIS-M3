@@ -8,8 +8,10 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 
 import com.ugis.backend.common.NotFoundException;
+import com.ugis.backend.storage.PhotoStorage;
 import com.ugis.backend.complaint.dto.ComplaintResponse;
 import com.ugis.backend.complaint.dto.ComplaintSummary;
 import com.ugis.backend.complaint.dto.CreateComplaintRequest;
@@ -25,14 +27,32 @@ public class ComplaintService {
 	private final ComplaintRepository complaints;
 	private final UserRepository users;
 	private final TrackingIdGenerator trackingIds;
+	private final PhotoStorage photoStorage;
 	private final GeometryFactory geometryFactory =
 			new GeometryFactory(new PrecisionModel(), SRID_WGS84);
 
 	public ComplaintService(ComplaintRepository complaints, UserRepository users,
-			TrackingIdGenerator trackingIds) {
+			TrackingIdGenerator trackingIds, PhotoStorage photoStorage) {
 		this.complaints = complaints;
 		this.users = users;
 		this.trackingIds = trackingIds;
+		this.photoStorage = photoStorage;
+	}
+
+	/**
+	 * Attaches a photo to an existing report. The file is stored first; only a
+	 * successful write results in a row, so the table never points at a missing
+	 * image.
+	 */
+	@Transactional
+	public ComplaintResponse attachPhoto(String trackingId, MultipartFile file) {
+		Complaint complaint = complaints.findByTrackingId(trackingId.trim().toUpperCase())
+				.orElseThrow(() -> new NotFoundException(
+						"No report found with tracking ID " + trackingId));
+
+		String url = photoStorage.store(file);
+		complaint.addPhoto(new ComplaintPhoto(url));
+		return ComplaintResponse.from(complaints.save(complaint));
 	}
 
 	@Transactional

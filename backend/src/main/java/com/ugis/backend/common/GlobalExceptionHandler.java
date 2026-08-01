@@ -11,6 +11,9 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+
+import com.ugis.backend.storage.StorageException;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -41,6 +44,19 @@ public class GlobalExceptionHandler {
 	public ResponseEntity<Map<String, Object>> handleUnreadable(HttpMessageNotReadableException ex) {
 		log.debug("Unreadable request body", ex);
 		return build(HttpStatus.BAD_REQUEST, "Request body could not be read", null);
+	}
+
+	/** Rejected uploads — wrong type, undecodable, or empty. */
+	@ExceptionHandler(StorageException.class)
+	public ResponseEntity<Map<String, Object>> handleStorage(StorageException ex) {
+		log.warn("Upload rejected: {}", ex.getMessage());
+		return build(HttpStatus.BAD_REQUEST, ex.getMessage(), null);
+	}
+
+	/** Phone photos are large; say so plainly instead of returning a 500. */
+	@ExceptionHandler(MaxUploadSizeExceededException.class)
+	public ResponseEntity<Map<String, Object>> handleTooLarge(MaxUploadSizeExceededException ex) {
+		return build(HttpStatus.PAYLOAD_TOO_LARGE, "That image is too large", null);
 	}
 
 	@ExceptionHandler(Exception.class)

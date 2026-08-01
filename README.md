@@ -2,14 +2,137 @@
 
 Citizen-led civic issue reporting + community cleanup + gamification (Bangalore / GBA).
 
+A citizen photographs a civic issue, submits it with a geotag, and gets a short
+tracking code to follow its status. Reports land in PostGIS so they can be
+mapped, clustered into hotspots, and routed to the right ward officer.
+
 ## Structure
-- `backend/`   — Spring Boot (Java) REST API
-- `frontend/`  — Next.js (TypeScript) mobile-first PWA
-- `ml-service/`— FastAPI (Python) CV/ML microservice
-- `docs/`      — roadmap, schema, notes
+
+| Path | What it is |
+|---|---|
+| `backend/` | Spring Boot 3.5 REST API (Java 21, Maven) |
+| `frontend/` | Next.js 16 mobile-first PWA (TypeScript, Tailwind) |
+| `ml-service/` | FastAPI CV/ML microservice — not yet scaffolded |
+| `docs/` | Notes and planning (local only, not tracked) |
 
 ## Stack
+
 Next.js · Spring Boot · PostgreSQL + PostGIS · Redis · Python/FastAPI · MapLibre · Cloudflare R2
 
+## Prerequisites
+
+- **JDK 21** (Temurin recommended)
+- **Node.js 22.13+** — 22.12 works but warns on some packages
+- **Docker Desktop** — runs Postgres + PostGIS
+
 ## Setup
-_TBD as each service is scaffolded._
+
+### 1. Database
+
+```bash
+docker compose up -d
+```
+
+Starts `postgis/postgis:16-3.4` on `localhost:5432` (db/user/password all
+`ugis`). PostGIS is pre-enabled. Data persists in the `ugis-db-data` volume.
+
+### 2. Backend — http://localhost:8080
+
+```bash
+cd backend
+./mvnw spring-boot:run      # Windows: .\mvnw.cmd spring-boot:run
+```
+
+Flyway applies the schema on first start. The app runs with
+`ddl-auto=validate`, so it refuses to boot if the JPA entities drift from the
+migrations.
+
+### 3. Frontend — http://localhost:3000
+
+```bash
+cd frontend
+cp .env.example .env.local
+npm install
+npm run dev
+```
+
+### 4. Verify the two are talking
+
+```bash
+cd frontend
+npm run test:e2e
+```
+
+Drives a real Chromium browser against both services on desktop and mobile
+viewports. Passing means the full stack is wired correctly.
+
+## API
+
+Base URL `http://localhost:8080`.
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/health` | liveness check |
+| `POST` | `/api/complaints` | create a report → returns tracking ID |
+| `GET` | `/api/complaints/{trackingId}` | fetch one report (case-insensitive) |
+| `GET` | `/api/complaints` | list reports, paged, newest first |
+| `POST` | `/api/complaints/{trackingId}/photo` | attach a photo (multipart `file`) |
+
+Create a report:
+
+```bash
+curl -X POST http://localhost:8080/api/complaints \
+  -H 'Content-Type: application/json' \
+  -d '{
+        "description": "Large pothole near the bus stop.",
+        "issueType": "POTHOLE",
+        "latitude": 12.9756,
+        "longitude": 77.6068,
+        "addressText": "MG Road"
+      }'
+```
+
+Tracking IDs look like `BLR-CPMTG3`. The alphabet omits `I L O U 0 1` so a code
+read off a phone screen can't be mistyped.
+
+`issueType` is one of `POTHOLE`, `GARBAGE`, `SEWAGE`, `DRAINAGE`,
+`STREETLIGHT`, `OTHER`. `status` is `REPORTED`, `IN_PROGRESS`, or `RESOLVED`.
+
+Errors return a consistent shape, with `fieldErrors` present on validation
+failures:
+
+```json
+{
+  "timestamp": "2026-08-01T11:08:43Z",
+  "status": 400,
+  "error": "Bad Request",
+  "message": "Some fields need attention",
+  "fieldErrors": { "description": "Description must be between 10 and 2000 characters" }
+}
+```
+
+## Photo storage
+
+Uploads currently go to local disk (`backend/uploads/`, gitignored) behind a
+`PhotoStorage` interface, and are compressed to JPEG at 1600 px / q0.8 before
+being written. **This is development-only** — it doesn't survive a container
+rebuild and won't work across replicas. Cloudflare R2 becomes a second
+implementation of that interface; no calling code changes.
+
+## Database notes
+
+Locations are `geometry(Point, 4326)` — WGS-84, the coordinate system GPS and
+web maps use — with a GIST index for radius and viewport queries. A CHECK
+constraint bounds coordinates to roughly Karnataka, which catches swapped
+lat/lng at the database boundary.
+
+Schema changes go in new `backend/src/main/resources/db/migration/V*.sql` files.
+Never edit a migration that has already run.
+
+## Status
+
+Roadmap Phase 0 and Phase 1.1–1.3 are complete: schema, REST API, and photo
+upload. The report and track UI (1.4, 1.5), PWA packaging (1.6), and the map
+(Phase 2) are not built yet.
+
+The database ships **empty** — there is no seed data, by design.

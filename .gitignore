@@ -39,6 +39,10 @@ datasets/
 
 # Local planning notes (kept on disk, not published)
 docs/roadmap.md
+docs/PROCESS.md
+
+# Locally stored report photos (Phase 1.3 dev storage)
+backend/uploads/
 
 # OS
 .DS_Store
