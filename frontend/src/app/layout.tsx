@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import Link from "next/link";
 
-import { OpenOnPhone } from "@/components/OpenOnPhone";
+import { THEME_INIT_SCRIPT } from "@/lib/theme";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -30,7 +30,7 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   themeColor: [
     { media: "(prefers-color-scheme: light)", color: "#fafaf9" },
-    { media: "(prefers-color-scheme: dark)", color: "#0c0a09" },
+    { media: "(prefers-color-scheme: dark)", color: "#0b0a09" },
   ],
   width: "device-width",
   initialScale: 1,
@@ -45,10 +45,19 @@ export default function RootLayout({
     <html
       lang="en"
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+      // The inline script below sets data-theme before paint; React must not
+      // treat that as a hydration mismatch.
+      suppressHydrationWarning
     >
       <body className="flex min-h-full flex-col bg-background text-foreground">
-        <header className="sticky top-0 z-30 border-b border-border bg-background/85 backdrop-blur-md">
-          <nav className="mx-auto flex h-14 w-full max-w-6xl items-center justify-between px-4 sm:h-16 sm:px-6 lg:px-8">
+        {/*
+          Runs before the rest of the body paints, so a user who chose Light
+          never sees a flash of dark (or the reverse). Must stay inline and
+          synchronous — next/script defers, which would reintroduce the flash.
+        */}
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+        <header className="sticky top-0 z-30 border-b border-border bg-background/80 backdrop-blur-md">
+          <nav className="container-page flex h-14 items-center justify-between sm:h-16">
             <Link
               href="/"
               className="flex items-center gap-2.5 font-semibold tracking-tight transition-opacity hover:opacity-80"
@@ -80,13 +89,13 @@ export default function RootLayout({
 
         <main className="flex flex-1 flex-col">{children}</main>
 
-        <OpenOnPhone />
-
-        <footer className="border-t border-border px-4 py-6 text-center text-xs text-muted sm:px-6">
-          <p>
-            UGIS — citizen-led civic reporting for Bangalore. Built with
-            OpenStreetMap data.
-          </p>
+        <footer className="border-t border-border">
+          <div className="container-page py-6 text-center text-xs text-muted">
+            <p>
+              UGIS — citizen-led civic reporting for Bangalore. Built with
+              OpenStreetMap data.
+            </p>
+          </div>
         </footer>
       </body>
     </html>

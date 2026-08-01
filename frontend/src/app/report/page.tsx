@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 
 export default function ReportPage() {
   return (
-    <div className="mx-auto w-full max-w-2xl px-4 py-6 sm:px-6 sm:py-10 lg:py-14">
+    <div className="container-page max-w-2xl py-6 sm:py-10 lg:py-14">
       <BackButton fallback="/" />
 
       <header className="animate-rise mb-7 mt-4 sm:mb-9">

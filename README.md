@@ -66,9 +66,26 @@ npm run test:e2e
 Drives a real Chromium browser against both services on desktop and mobile
 viewports. Passing means the full stack is wired correctly.
 
+## How the frontend reaches the API
+
+The browser never calls `:8080` directly. `next.config.ts` rewrites `/api/*`
+and `/uploads/*` to the backend, so everything is served from one origin. That
+is what lets the app work from a phone on the same Wi-Fi — an absolute
+`localhost` URL would resolve to the phone itself — and it means CORS is not on
+the critical path. `INTERNAL_API_URL` is the server-to-server address;
+`NEXT_PUBLIC_API_BASE_URL` stays blank unless the API is on another domain.
+
+## Theme
+
+Light and dark are defined once each via the CSS `light-dark()` function and
+driven by `color-scheme`. The app follows the operating system by default; the
+toggle in the hero switches to System / Light / Dark and persists the choice.
+An inline script applies the stored choice before first paint, so there is no
+flash of the wrong theme.
+
 ## API
 
-Base URL `http://localhost:8080`.
+Base URL `http://localhost:8080` when calling the backend directly.
 
 | Method | Path | Purpose |
 |---|---|---|
@@ -150,10 +167,12 @@ cd frontend
 npm run test:e2e
 ```
 
-26 Playwright tests across Desktop Chrome and a Pixel 7 viewport, covering the
-full report → track loop with mocked geolocation, validation, routing, 404
-handling, and the PWA manifest. Tests fail on any console error, page error, or
-failed network request — not just on missing text.
+31 Playwright tests across Desktop Chrome and a Pixel 7 viewport (62 runs),
+covering the full report → track loop with mocked geolocation, validation,
+routing, 404 handling, back navigation, theme switching, the photo picker, and
+the PWA manifest — plus overflow checks at 390 / 820 / 1440 / 1920 px. Tests
+fail on any console error, page error, or failed network request, not just on
+missing text.
 
 ## Status
 

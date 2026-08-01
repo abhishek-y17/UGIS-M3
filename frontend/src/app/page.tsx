@@ -4,6 +4,7 @@ import {
   RecentReports,
   RecentReportsFallback,
 } from "@/components/RecentReports";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import { TrackLookup } from "@/components/TrackLookup";
 import { CameraIcon, PinIcon, SearchIcon } from "@/components/icons";
 import { ButtonLink, Card } from "@/components/ui";
@@ -28,28 +29,26 @@ const STEPS = [
 
 export default function Home() {
   return (
-    <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8">
-      {/*
-        Two columns from lg upward. On a wide laptop a single centred column
-        leaves the page looking sparse and the type undersized; the lookup card
-        moving up alongside the hero also promotes tracking to a primary action.
-      */}
-      <section className="grid items-center gap-10 py-12 sm:py-16 lg:grid-cols-12 lg:gap-12 lg:py-24">
-        <div className="lg:col-span-7">
-          <p className="animate-rise inline-flex items-center gap-2 rounded-full border border-border bg-surface px-3 py-1 text-xs text-muted sm:text-[0.8rem]">
-            <span className="size-1.5 rounded-full bg-primary" aria-hidden />
-            Bangalore · Greater Bengaluru Authority
-          </p>
+    <div className="container-page">
+      <section className="grid items-center gap-10 py-10 sm:py-14 lg:grid-cols-12 lg:gap-16 lg:py-20 xl:py-24">
+        <div className="lg:col-span-7 xl:col-span-7">
+          <div className="animate-rise flex flex-wrap items-center gap-3">
+            <p className="inline-flex items-center gap-2 rounded-full border border-border bg-surface px-3 py-1 text-xs text-muted sm:text-[0.8rem]">
+              <span className="size-1.5 rounded-full bg-primary" aria-hidden />
+              Bangalore · Greater Bengaluru Authority
+            </p>
+            <ThemeToggle />
+          </div>
 
           <h1
-            className="animate-rise mt-5 text-balance text-[2.15rem] font-semibold leading-[1.08] tracking-tight sm:text-5xl lg:text-[3.5rem] xl:text-[4rem]"
+            className="animate-rise mt-5 text-balance text-[2.25rem] font-semibold leading-[1.05] tracking-tight sm:text-5xl lg:text-6xl xl:text-7xl"
             style={{ animationDelay: "0.04s" }}
           >
             Fix the street you walk down every day.
           </h1>
 
           <p
-            className="animate-rise mt-5 max-w-xl text-pretty leading-relaxed text-muted sm:text-lg lg:text-xl"
+            className="animate-rise mt-5 max-w-2xl text-pretty leading-relaxed text-muted sm:text-lg lg:text-xl"
             style={{ animationDelay: "0.08s" }}
           >
             Photograph a civic issue, submit it in under a minute, and follow it
@@ -57,7 +56,7 @@ export default function Home() {
           </p>
 
           <div
-            className="animate-rise mt-7 flex flex-col gap-3 sm:mt-8 sm:flex-row"
+            className="animate-rise mt-7 flex flex-col gap-3 sm:mt-9 sm:flex-row"
             style={{ animationDelay: "0.12s" }}
           >
             <ButtonLink href="/report" size="lg" className="sm:px-8">
@@ -74,7 +73,7 @@ export default function Home() {
           className="animate-rise lg:col-span-5"
           style={{ animationDelay: "0.16s" }}
         >
-          <Card className="p-5 sm:p-6">
+          <Card className="p-5 sm:p-6 lg:p-7">
             <h2 className="font-medium sm:text-lg">
               Already reported something?
             </h2>
@@ -86,18 +85,18 @@ export default function Home() {
         </div>
       </section>
 
-      <section className="grid gap-3 pb-12 sm:grid-cols-3 sm:gap-4 lg:pb-16">
+      <section className="grid gap-3 pb-12 sm:grid-cols-3 sm:gap-4 lg:gap-6 lg:pb-16">
         {STEPS.map((step, i) => (
           <Card
             key={step.title}
-            className="animate-rise p-5 sm:p-6"
+            className="animate-rise p-5 sm:p-6 lg:p-7"
             style={{ animationDelay: `${0.2 + i * 0.04}s` }}
           >
             <span className="flex size-9 items-center justify-center rounded-xl bg-primary-soft text-primary sm:size-10">
               {step.icon}
             </span>
             <h2 className="mt-3.5 font-medium sm:text-lg">{step.title}</h2>
-            <p className="mt-1.5 text-sm leading-relaxed text-muted">
+            <p className="mt-1.5 text-sm leading-relaxed text-muted lg:text-[0.95rem]">
               {step.body}
             </p>
           </Card>

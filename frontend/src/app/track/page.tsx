@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 
 export default function TrackPage() {
   return (
-    <div className="mx-auto flex w-full max-w-xl flex-1 flex-col px-4 py-6 sm:px-6 sm:py-10 lg:justify-center lg:py-16">
+    <div className="container-page flex max-w-xl flex-1 flex-col py-6 sm:py-10 lg:justify-center lg:py-16">
       <BackButton fallback="/" />
 
       <div className="animate-rise mt-4">

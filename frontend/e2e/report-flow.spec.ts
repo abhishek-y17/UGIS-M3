@@ -143,6 +143,9 @@ test.describe("full report → track loop", () => {
       "true",
     );
 
+    // Content fills the viewport rather than sitting in a narrow ribbon.
+    await expect(page.locator(".container-page").first()).toBeVisible();
+
     const description =
       "End-to-end test report: garbage piled against the compound wall blocking the footpath.";
     await page.getByLabel("Describe the issue").fill(description);
@@ -261,6 +264,127 @@ test.describe("back navigation", () => {
     await page.goto("/track");
     await page.getByRole("button", { name: "Back" }).click();
     await expect(page).toHaveURL(/\/$/);
+  });
+});
+
+test.describe("theme", () => {
+  test("follows the system setting by default", async ({ browser }) => {
+    for (const scheme of ["light", "dark"] as const) {
+      const context = await browser.newContext({ colorScheme: scheme });
+      const page = await context.newPage();
+      await page.goto("/");
+
+      // No explicit choice stored, so the root carries no override.
+      await expect(page.locator("html")).not.toHaveAttribute("data-theme", /.+/);
+
+      const bg = await page.evaluate(
+        () => getComputedStyle(document.body).backgroundColor,
+      );
+      // Light background is near-white, dark is near-black.
+      const [r] = bg.match(/\d+/g)!.map(Number);
+      if (scheme === "light") expect(r).toBeGreaterThan(200);
+      else expect(r).toBeLessThan(60);
+
+      await context.close();
+    }
+  });
+
+  test("toggle overrides the system setting and persists", async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({ colorScheme: "dark" });
+    const page = await context.newPage();
+    await page.goto("/");
+
+    await page.getByRole("radio", { name: "Light" }).click();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+
+    const bg = await page.evaluate(
+      () => getComputedStyle(document.body).backgroundColor,
+    );
+    expect(bg.match(/\d+/g)!.map(Number)[0]).toBeGreaterThan(200);
+
+    // Survives a reload, and is applied before paint by the inline script.
+    await page.reload();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+
+    // Back to system clears the override.
+    await page.getByRole("radio", { name: "System" }).click();
+    await expect(page.locator("html")).not.toHaveAttribute("data-theme", /.+/);
+
+    await context.close();
+  });
+});
+
+test.describe("photo picker", () => {
+  test("offers both camera and gallery paths", async ({ page }) => {
+    await page.goto("/report");
+
+    // capture= forces the camera and hides the gallery, so a second input
+    // without it is the only way to attach an existing photo.
+    const camera = page.locator("#photo-camera");
+    const gallery = page.locator("#photo-gallery");
+
+    await expect(camera).toHaveAttribute("capture", "environment");
+    await expect(gallery).not.toHaveAttribute("capture", /.*/);
+    await expect(camera).toHaveAttribute("accept", "image/*");
+    await expect(gallery).toHaveAttribute("accept", "image/*");
+  });
+
+  test("labels are wired to the inputs, not a synthetic click", async ({
+    page,
+  }) => {
+    await page.goto("/report");
+    // A <label for> is what makes this work on real iOS Safari.
+    await expect(page.locator('label[for="photo-camera"]')).toBeVisible();
+    await expect(page.locator('label[for="photo-gallery"]')).toBeVisible();
+  });
+
+  test("selecting a file shows a preview and can be removed", async ({
+    page,
+  }) => {
+    await page.goto("/report");
+    await page.locator("#photo-gallery").setInputFiles({
+      name: "issue.png",
+      mimeType: "image/png",
+      // 1x1 transparent PNG.
+      buffer: Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+        "base64",
+      ),
+    });
+
+    await expect(page.getByAltText("The photo you selected")).toBeVisible();
+    await page.getByRole("button", { name: "Remove" }).click();
+    await expect(page.getByAltText("The photo you selected")).toBeHidden();
+    await expect(page.locator('label[for="photo-camera"]')).toBeVisible();
+  });
+});
+
+test.describe("issue selection", () => {
+  test("tapping a type selects it and deselects the previous", async ({
+    page,
+  }) => {
+    await page.goto("/report");
+
+    const pothole = page.getByRole("button", { name: "Pothole" });
+    const garbage = page.getByRole("button", { name: "Garbage" });
+
+    await expect(pothole).toHaveAttribute("aria-pressed", "true");
+
+    await garbage.click();
+    await expect(garbage).toHaveAttribute("aria-pressed", "true");
+    await expect(pothole).toHaveAttribute("aria-pressed", "false");
+  });
+
+  test("issue tiles are comfortable thumb targets", async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 640 });
+    await page.goto("/report");
+
+    for (const name of ["Pothole", "Garbage", "Other"]) {
+      const box = await page.getByRole("button", { name }).boundingBox();
+      expect(box!.height, `${name} tile too short`).toBeGreaterThanOrEqual(48);
+    }
   });
 });
 

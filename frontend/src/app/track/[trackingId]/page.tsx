@@ -62,7 +62,7 @@ export default async function TrackDetailPage({ params }: PageProps) {
   const report = await resolve(params);
 
   return (
-    <div className="mx-auto w-full max-w-3xl px-4 py-6 sm:px-6 sm:py-10 lg:py-14">
+    <div className="container-page max-w-3xl py-6 sm:py-10 lg:py-14">
       <div className="mb-5 flex items-center justify-between gap-3">
         <BackButton fallback="/track" />
         <Link

@@ -10,7 +10,7 @@ import {
   type IssueType,
 } from "@/lib/api";
 import { ISSUE_LABELS } from "@/lib/format";
-import { AlertIcon } from "./icons";
+import { AlertIcon, CheckIcon } from "./icons";
 import { LocationPicker, type Coords } from "./LocationPicker";
 import { PhotoPicker } from "./PhotoPicker";
 import {
@@ -148,7 +148,7 @@ export function ReportForm() {
         <legend className="mb-2.5 text-sm font-medium">
           What kind of issue is it?
         </legend>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
           {ISSUE_ORDER.map((type) => {
             const selected = issueType === type;
             return (
@@ -158,12 +158,17 @@ export function ReportForm() {
                 onClick={() => setIssueType(type)}
                 aria-pressed={selected}
                 className={cx(
-                  "rounded-xl border px-3 py-3 text-sm font-medium transition-all duration-200 active:scale-[0.98]",
+                  // min-h-14 keeps every tile a comfortable thumb target; the
+                  // selected tile is filled rather than tinted so the choice is
+                  // unambiguous on a phone screen in daylight.
+                  "flex min-h-14 items-center justify-center gap-2 rounded-xl border-2 px-3 py-3",
+                  "text-sm font-medium transition-all duration-200 active:scale-[0.97]",
                   selected
-                    ? "border-primary bg-primary-soft text-primary shadow-sm"
+                    ? "border-primary bg-primary text-primary-contrast shadow-sm"
                     : "border-border bg-surface hover:border-primary/40 hover:bg-surface-muted",
                 )}
               >
+                {selected && <CheckIcon className="size-4 shrink-0" />}
                 {ISSUE_LABELS[type]}
               </button>
             );
@@ -172,12 +177,12 @@ export function ReportForm() {
       </fieldset>
 
       <div>
-        <Label htmlFor="photo">Photo</Label>
+        <span className="mb-1.5 block text-sm font-medium">Photo</span>
         <PhotoPicker onChange={setPhoto} disabled={busy} />
       </div>
 
       <div>
-        <Label htmlFor="location">Location</Label>
+        <span className="mb-1.5 block text-sm font-medium">Location</span>
         <LocationPicker value={coords} onChange={setCoords} />
         <FieldError>{fieldErrors.location}</FieldError>
       </div>
