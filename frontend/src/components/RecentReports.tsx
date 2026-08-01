@@ -51,10 +51,13 @@ export async function RecentReports() {
   return (
     <>
       <div className="mb-4 flex items-baseline justify-between">
-        <h2 className="text-lg font-semibold tracking-tight">Recent reports</h2>
+        <h2 className="text-lg font-semibold tracking-tight sm:text-xl">
+          Recent reports
+        </h2>
         <span className="text-sm text-muted">{page.totalItems} total</span>
       </div>
-      <div className="stagger space-y-2.5">
+      {/* Two columns from md so wide screens aren't a single narrow ribbon. */}
+      <div className="stagger grid gap-2.5 md:grid-cols-2">
         {page.items.map((report) => (
           <ReportCard key={report.trackingId} report={report} />
         ))}
@@ -67,10 +70,12 @@ export function RecentReportsFallback() {
   return (
     <>
       <div className="mb-4 flex items-baseline justify-between">
-        <h2 className="text-lg font-semibold tracking-tight">Recent reports</h2>
+        <h2 className="text-lg font-semibold tracking-tight sm:text-xl">
+          Recent reports
+        </h2>
       </div>
-      <div className="space-y-2.5">
-        {Array.from({ length: 3 }, (_, i) => (
+      <div className="grid gap-2.5 md:grid-cols-2">
+        {Array.from({ length: 4 }, (_, i) => (
           <div
             key={i}
             className="flex items-center gap-3.5 rounded-xl border border-border bg-surface p-3"

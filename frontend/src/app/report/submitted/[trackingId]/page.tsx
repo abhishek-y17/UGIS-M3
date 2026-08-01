@@ -51,7 +51,7 @@ export default async function SubmittedPage({
   const { photo } = await searchParams;
 
   return (
-    <div className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center px-4 py-12 sm:px-6">
+    <div className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center px-4 py-10 sm:px-6 sm:py-14">
       <Card className="animate-pop overflow-hidden">
         <div className="flex flex-col items-center px-6 py-10 text-center">
           <span className="mb-5 flex size-14 items-center justify-center rounded-2xl bg-resolved/12 text-resolved">

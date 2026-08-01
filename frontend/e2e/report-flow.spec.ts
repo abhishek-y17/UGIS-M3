@@ -1,7 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
 
-const API = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8080";
-
 /** Somewhere in Bangalore, inside the region the backend accepts. */
 const MG_ROAD = { latitude: 12.9756, longitude: 77.6068 };
 
@@ -225,11 +223,110 @@ test.describe("geolocation denied", () => {
 });
 
 test.describe("API contract", () => {
-  test("health endpoint is reachable from the browser origin", async ({
-    request,
-  }) => {
-    const res = await request.get(`${API}/api/health`);
+  /**
+   * Hits the app's own origin, not the backend directly. That's the path a
+   * phone takes, and it only works because next.config.ts proxies /api.
+   */
+  test("API is reachable through the app origin", async ({ request }) => {
+    const res = await request.get("/api/health");
     expect(res.status()).toBe(200);
     expect((await res.json()).status).toBe("UP");
+  });
+
+  test("uploads are proxied through the app origin", async ({ request }) => {
+    // A missing file must 404 from the backend, not fail to route at all.
+    const res = await request.get("/uploads/does-not-exist.jpg");
+    expect(res.status()).toBe(404);
+  });
+});
+
+test.describe("back navigation", () => {
+  test("back button returns to the previous page", async ({ page }) => {
+    await page.goto("/");
+    await page.getByRole("link", { name: "Report an issue" }).first().click();
+    await expect(page).toHaveURL(/\/report$/);
+
+    await page.getByRole("button", { name: "Back" }).click();
+    await expect(page).toHaveURL(/\/$/);
+  });
+
+  test("back button falls back when opened directly", async ({ page }) => {
+    // No in-app history: a deep link, QR scan, or refresh.
+    await page.goto("/report");
+    await page.getByRole("button", { name: "Back" }).click();
+    await expect(page).toHaveURL(/\/$/);
+  });
+
+  test("track page has a working back button", async ({ page }) => {
+    await page.goto("/track");
+    await page.getByRole("button", { name: "Back" }).click();
+    await expect(page).toHaveURL(/\/$/);
+  });
+});
+
+test.describe("responsive layout", () => {
+  const widths = [
+    { name: "phone", width: 390, height: 844 },
+    { name: "tablet", width: 820, height: 1180 },
+    { name: "laptop", width: 1440, height: 900 },
+    { name: "wide", width: 1920, height: 1080 },
+  ];
+
+  for (const { name, width, height } of widths) {
+    test(`no horizontal overflow at ${name} (${width}px)`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+
+      for (const path of ["/", "/report", "/track"]) {
+        await page.goto(path);
+        const overflow = await page.evaluate(() => {
+          const doc = document.documentElement;
+          return doc.scrollWidth - doc.clientWidth;
+        });
+        expect(overflow, `${path} overflows horizontally at ${width}px`).toBeLessThanOrEqual(1);
+      }
+    });
+  }
+
+  test("hero becomes two columns on a laptop", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/");
+
+    const heading = await page
+      .getByRole("heading", { name: /fix the street/i })
+      .boundingBox();
+    const lookup = await page
+      .getByRole("heading", { name: /already reported something/i })
+      .boundingBox();
+
+    expect(heading).not.toBeNull();
+    expect(lookup).not.toBeNull();
+    // Side by side: the lookup card starts to the right of the heading.
+    expect(lookup!.x).toBeGreaterThan(heading!.x + heading!.width * 0.5);
+  });
+
+  test("hero stacks on a phone", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/");
+
+    const heading = await page
+      .getByRole("heading", { name: /fix the street/i })
+      .boundingBox();
+    const lookup = await page
+      .getByRole("heading", { name: /already reported something/i })
+      .boundingBox();
+
+    // Stacked: the lookup card sits below the heading.
+    expect(lookup!.y).toBeGreaterThan(heading!.y + heading!.height);
+  });
+
+  test("primary actions stay reachable on a small phone", async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 640 });
+    await page.goto("/report");
+
+    const submit = page.getByRole("button", { name: "Submit report" });
+    await expect(submit).toBeVisible();
+    const box = await submit.boundingBox();
+    // Comfortably tappable — well above the 44px minimum.
+    expect(box!.height).toBeGreaterThanOrEqual(44);
   });
 });

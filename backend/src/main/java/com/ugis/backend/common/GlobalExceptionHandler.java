@@ -12,6 +12,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import com.ugis.backend.storage.StorageException;
 
@@ -57,6 +58,17 @@ public class GlobalExceptionHandler {
 	@ExceptionHandler(MaxUploadSizeExceededException.class)
 	public ResponseEntity<Map<String, Object>> handleTooLarge(MaxUploadSizeExceededException ex) {
 		return build(HttpStatus.PAYLOAD_TOO_LARGE, "That image is too large", null);
+	}
+
+	/**
+	 * A request that matched no handler or no static resource.
+	 *
+	 * Without this the catch-all below would turn Spring's own 404 into a 500 —
+	 * a missing photo would look like a server fault.
+	 */
+	@ExceptionHandler(NoResourceFoundException.class)
+	public ResponseEntity<Map<String, Object>> handleNoResource(NoResourceFoundException ex) {
+		return build(HttpStatus.NOT_FOUND, "Not found", null);
 	}
 
 	@ExceptionHandler(Exception.class)

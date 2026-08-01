@@ -6,8 +6,21 @@
  * `ApiError` the UI can render inline.
  */
 
+/**
+ * In the browser the API is same-origin: `next.config.ts` rewrites `/api/*` to
+ * the backend. That's what makes the app work from a phone on the LAN — an
+ * absolute `localhost` URL would resolve to the phone itself.
+ *
+ * On the server there is no origin to be relative to, so the real backend
+ * address is used for the server-to-server hop.
+ *
+ * `NEXT_PUBLIC_API_BASE_URL` remains an override for deployments where the API
+ * lives on a different domain.
+ */
 export const API_BASE =
-  process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8080";
+  typeof window === "undefined"
+    ? (process.env.INTERNAL_API_URL ?? "http://localhost:8080")
+    : (process.env.NEXT_PUBLIC_API_BASE_URL ?? "");
 
 export type IssueType =
   | "POTHOLE"
@@ -189,7 +202,14 @@ export function listComplaints(
   });
 }
 
-/** Absolute URL for a photo path returned by the API. */
+/**
+ * URL for a photo path returned by the API.
+ *
+ * The backend returns paths like `/uploads/2026/08/01/x.jpg`, which the browser
+ * resolves against the page origin and Next proxies to the backend. Kept
+ * relative so the same markup works on localhost, on a phone, and in
+ * production — and so server and client render identical `src` attributes.
+ */
 export function photoUrl(url: string): string {
-  return url.startsWith("http") ? url : `${API_BASE}${url}`;
+  return url;
 }

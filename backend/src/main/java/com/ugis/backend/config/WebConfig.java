@@ -25,15 +25,30 @@ public class WebConfig implements WebMvcConfigurer {
 		this.storage = storage;
 	}
 
+	/**
+	 * The app itself no longer needs CORS — the frontend proxies /api and
+	 * /uploads through its own origin. These patterns exist so the API stays
+	 * callable directly from a browser during development, including from a
+	 * phone on the same network.
+	 *
+	 * Patterns, not origins, because a LAN address isn't known ahead of time.
+	 * Must be narrowed before deploy.
+	 */
 	@Override
 	public void addCorsMappings(@NonNull CorsRegistry registry) {
+		String[] devOrigins = {
+				"http://localhost:[*]",
+				"http://127.0.0.1:[*]",
+				"http://192.168.*.*:[*]",
+				"http://10.*.*.*:[*]",
+				"http://172.16.*.*:[*]",
+				"http://172.20.*.*:[*]",
+		};
 		registry.addMapping("/api/**")
-				.allowedOrigins("http://localhost:3000")
+				.allowedOriginPatterns(devOrigins)
 				.allowedMethods("GET", "POST", "PUT", "PATCH", "DELETE");
-		// Photos are loaded by <img>, which is not subject to CORS, but the
-		// frontend also prefetches them; allow the dev origin either way.
 		registry.addMapping("/uploads/**")
-				.allowedOrigins("http://localhost:3000")
+				.allowedOriginPatterns(devOrigins)
 				.allowedMethods("GET");
 	}
 

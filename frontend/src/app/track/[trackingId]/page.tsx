@@ -3,8 +3,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 
+import { BackButton } from "@/components/BackButton";
 import { StatusTimeline } from "@/components/StatusTimeline";
-import { ArrowLeftIcon, PinIcon } from "@/components/icons";
+import { PinIcon } from "@/components/icons";
 import { Card, StatusPill } from "@/components/ui";
 import { ApiError, getComplaint, photoUrl } from "@/lib/api";
 import {
@@ -61,18 +62,20 @@ export default async function TrackDetailPage({ params }: PageProps) {
   const report = await resolve(params);
 
   return (
-    <div className="mx-auto w-full max-w-2xl px-4 py-8 sm:px-6 sm:py-12">
-      <Link
-        href="/track"
-        className="mb-6 inline-flex items-center gap-1.5 text-sm text-muted transition-colors hover:text-foreground"
-      >
-        <ArrowLeftIcon className="size-4" />
-        Track another
-      </Link>
+    <div className="mx-auto w-full max-w-3xl px-4 py-6 sm:px-6 sm:py-10 lg:py-14">
+      <div className="mb-5 flex items-center justify-between gap-3">
+        <BackButton fallback="/track" />
+        <Link
+          href="/track"
+          className="rounded-lg px-2 py-1.5 text-sm text-muted transition-colors hover:bg-surface-muted hover:text-foreground"
+        >
+          Track another
+        </Link>
+      </div>
 
       <header className="animate-rise flex flex-wrap items-center justify-between gap-3">
         <div>
-          <p className="font-mono text-2xl font-semibold tracking-wider sm:text-3xl">
+          <p className="font-mono text-2xl font-semibold tracking-wider sm:text-3xl lg:text-4xl">
             {report.trackingId}
           </p>
           <p className="mt-1 text-sm text-muted">
@@ -82,7 +85,7 @@ export default async function TrackDetailPage({ params }: PageProps) {
         <StatusPill status={report.status} />
       </header>
 
-      <div className="stagger mt-8 space-y-5">
+      <div className="stagger mt-7 space-y-4 sm:mt-8 sm:space-y-5">
         {report.photoUrls.length > 0 && (
           <div className="grid gap-3 sm:grid-cols-2">
             {report.photoUrls.map((url) => (
