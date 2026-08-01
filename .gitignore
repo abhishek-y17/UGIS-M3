@@ -1,0 +1,42 @@
+# Java / Spring Boot
+target/
+*.class
+*.jar
+!.mvn/wrapper/maven-wrapper.jar
+
+# Node / Next.js
+node_modules/
+.next/
+out/
+dist/
+
+# Python / FastAPI
+__pycache__/
+*.py[cod]
+venv/
+.venv/
+*.egg-info/
+
+# ML artifacts (don't commit big model files / datasets)
+*.pt
+*.pth
+*.h5
+*.onnx
+datasets/
+
+# Env & secrets
+.env
+.env.*
+!.env.example
+
+# IDE
+.idea/
+.vscode/
+*.iml
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
