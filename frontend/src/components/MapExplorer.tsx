@@ -1,14 +1,20 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { ISSUE_LABELS, formatCoords, timeAgo } from "@/lib/format";
 import {
+  EMPTY_BOUNDARIES,
   EMPTY_COLLECTION,
   EMPTY_HOTSPOTS,
   fetchHotspots,
   fetchMapFeatures,
+  fetchWardBoundaries,
+  fetchWardBounds,
+  fetchZoneBoundaries,
+  type BoundaryCollection,
+  type Bounds,
   type FeatureCollection,
   type HotspotCollection,
 } from "@/lib/map";
@@ -37,6 +43,10 @@ export function MapExplorer() {
   } | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  const [zones, setZones] = useState<BoundaryCollection>(EMPTY_BOUNDARIES);
+  const [wards, setWards] = useState<BoundaryCollection>(EMPTY_BOUNDARIES);
+  const [initialBounds, setInitialBounds] = useState<Bounds | null>(null);
+  const [needWards, setNeedWards] = useState(false);
   const listRef = useRef<HTMLUListElement>(null);
 
   const themeChoice = useThemeChoice();
@@ -73,6 +83,46 @@ export function MapExplorer() {
       });
     return () => controller.abort();
   }, []);
+
+  /**
+   * Zone outlines and the framing extent — both small, both wanted on first
+   * paint, and both non-fatal. Boundaries are context; the map works without
+   * them, so a failure here must not take the reports down with it.
+   */
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchZoneBoundaries(controller.signal)
+      .then(setZones)
+      .catch(() => {
+        // Non-fatal by design; the map simply draws no zone outlines.
+      });
+    fetchWardBounds(controller.signal)
+      .then(setInitialBounds)
+      .catch(() => {
+        // Falls back to the fixed Bangalore centre the map was created with.
+      });
+    return () => controller.abort();
+  }, []);
+
+  /**
+   * Ward outlines are an order of magnitude larger than the zones and are not
+   * drawn until the map is zoomed well in, so they are only fetched once it
+   * gets there. A visit that never zooms in never downloads them.
+   */
+  useEffect(() => {
+    if (!needWards) return;
+    const controller = new AbortController();
+    fetchWardBoundaries(controller.signal)
+      .then(setWards)
+      .catch(() => {
+        // Non-fatal; zone outlines still carry the shape.
+      });
+    return () => controller.abort();
+  }, [needWards]);
+
+  // Fires on every zoom frame, so it must stay cheap and idempotent — setting
+  // a boolean that is already true is a no-op in React.
+  const requestWards = useCallback(() => setNeedWards(true), []);
 
   const data = load.kind === "ready" ? load.data : EMPTY_COLLECTION;
 
@@ -249,6 +299,10 @@ export function MapExplorer() {
             data={data}
             hotspots={hotspots}
             showHotspots={showHotspots}
+            zones={zones}
+            wards={wards}
+            initialBounds={initialBounds}
+            onNeedWards={requestWards}
             focus={focus}
             theme={theme}
             selectedId={selectedId}

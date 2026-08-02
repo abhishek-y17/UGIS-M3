@@ -5,6 +5,11 @@ type MapHandle = {
   isStyleLoaded(): boolean;
   areTilesLoaded(): boolean;
   queryRenderedFeatures(options?: { layers?: string[] }): unknown[];
+  getStyle(): { layers: { id: string; type: string }[] };
+  getLayer(id: string): unknown;
+  getZoom(): number;
+  getCenter(): { lng: number; lat: number };
+  jumpTo(options: { center?: [number, number]; zoom?: number }): void;
 };
 
 /** Somewhere in Bangalore, inside the region the backend accepts. */
@@ -545,6 +550,181 @@ test.describe("map", () => {
     await page.goto("/");
     await page.getByRole("link", { name: "Map", exact: true }).click();
     await expect(page).toHaveURL(/\/map$/);
+  });
+});
+
+test.describe("ward and zone boundaries", () => {
+  /** Resolves once the map is up; every test here needs it. */
+  async function readyMap(page: import("@playwright/test").Page) {
+    await page.goto("/map");
+    await page.waitForFunction(
+      () =>
+        Boolean(
+          (window as unknown as { __ugisMap?: MapHandle }).__ugisMap?.isStyleLoaded(),
+        ),
+      { timeout: 45_000 },
+    );
+  }
+
+  test("zone endpoint dissolves 369 wards into 10 polygons", async ({
+    request,
+  }) => {
+    const res = await request.get("/api/wards/zones/geojson");
+    expect(res.status()).toBe(200);
+    const zones = await res.json();
+
+    expect(zones.features).toHaveLength(10);
+    // Every ward accounted for: a dissolve that dropped one would still look
+    // plausible on screen.
+    const wards = zones.features.reduce(
+      (sum: number, f: { properties: { wardCount: number } }) =>
+        sum + f.properties.wardCount,
+      0,
+    );
+    expect(wards).toBe(369);
+
+    for (const f of zones.features) {
+      expect(["Polygon", "MultiPolygon"]).toContain(f.geometry.type);
+    }
+  });
+
+  test("ward endpoint returns all 369", async ({ request }) => {
+    const res = await request.get("/api/wards/geojson");
+    expect(res.status()).toBe(200);
+    expect((await res.json()).features).toHaveLength(369);
+  });
+
+  test("extent covers Bangalore and nothing else", async ({ request }) => {
+    const e = await (await request.get("/api/wards/extent")).json();
+    expect(e.minLng).toBeGreaterThan(77.4);
+    expect(e.maxLng).toBeLessThan(77.8);
+    expect(e.minLat).toBeGreaterThan(12.8);
+    expect(e.maxLat).toBeLessThan(13.2);
+  });
+
+  /**
+   * Draw order is the whole requirement for these layers: boundaries are
+   * context and must never sit over a hotspot ring or a cluster. MapLibre
+   * paints in array order, so a lower index is further back.
+   */
+  test("boundaries are painted under the hotspot and report layers", async ({
+    page,
+  }) => {
+    await readyMap(page);
+
+    const order = await page.evaluate(() => {
+      const m = (window as unknown as { __ugisMap: MapHandle }).__ugisMap;
+      const ids = m.getStyle().layers.map((l) => l.id);
+      return Object.fromEntries(
+        [
+          "zones-outline",
+          "wards-outline",
+          "complaints-heat",
+          "hotspots-ring",
+          "complaints-clusters",
+          "complaints-point",
+        ].map((id) => [id, ids.indexOf(id)]),
+      ) as Record<string, number>;
+    });
+
+    for (const id of Object.keys(order)) {
+      expect(order[id], `${id} missing from the style`).toBeGreaterThan(-1);
+    }
+    for (const above of [
+      "complaints-heat",
+      "hotspots-ring",
+      "complaints-clusters",
+      "complaints-point",
+    ]) {
+      expect(
+        order["zones-outline"],
+        `zones must paint under ${above}`,
+      ).toBeLessThan(order[above]);
+      expect(
+        order["wards-outline"],
+        `wards must paint under ${above}`,
+      ).toBeLessThan(order[above]);
+    }
+  });
+
+  test("wards stay hidden until zoomed in, zones do not", async ({ page }) => {
+    await readyMap(page);
+
+    const jump = (zoom: number) =>
+      page.evaluate((z) => {
+        const m = (window as unknown as { __ugisMap: MapHandle }).__ugisMap;
+        m.jumpTo({ center: [77.622, 12.988], zoom: z });
+      }, zoom);
+
+    const counts = () =>
+      page.evaluate(() => {
+        const m = (window as unknown as { __ugisMap: MapHandle }).__ugisMap;
+        return {
+          zones: m.queryRenderedFeatures({ layers: ["zones-outline"] }).length,
+          wards: m.queryRenderedFeatures({ layers: ["wards-outline"] }).length,
+        };
+      });
+
+    /*
+     * Zoom in FIRST. Ward outlines are fetched lazily, so checking the
+     * zoomed-out view before they have arrived would assert zero against data
+     * that simply is not there yet — passing for the wrong reason and never
+     * testing the zoom gate at all. Loading them first makes the zoomed-out
+     * assertion mean what it claims.
+     */
+    await jump(13);
+    await page.waitForFunction(
+      () =>
+        (
+          window as unknown as { __ugisMap: MapHandle }
+        ).__ugisMap.queryRenderedFeatures({ layers: ["wards-outline"] })
+          .length > 0,
+      { timeout: 30_000 },
+    );
+
+    const close = await counts();
+    expect(close.zones).toBeGreaterThan(0);
+    expect(close.wards).toBeGreaterThan(0);
+
+    // Now back out. 369 outlines at city zoom would be a grey mesh over the
+    // reports, so they must drop out even though the data is loaded.
+    await jump(10.5);
+    await expect
+      .poll(async () => (await counts()).wards, { timeout: 10_000 })
+      .toBe(0);
+    expect((await counts()).zones).toBeGreaterThan(0);
+  });
+
+  test("opens framed on the ward extent, and stays pannable", async ({
+    page,
+  }) => {
+    await readyMap(page);
+    // fitBounds runs when the extent request resolves, which may land after
+    // the style does.
+    await page.waitForFunction(
+      () => {
+        const m = (window as unknown as { __ugisMap: MapHandle }).__ugisMap;
+        return Math.abs(m.getCenter().lng - 77.622) < 0.02;
+      },
+      { timeout: 15_000 },
+    );
+
+    const view = await page.evaluate(() => {
+      const m = (window as unknown as { __ugisMap: MapHandle }).__ugisMap;
+      return { center: m.getCenter(), zoom: m.getZoom() };
+    });
+
+    // Centre of the ward extent, not the hard-coded city centre.
+    expect(view.center.lng).toBeCloseTo(77.622, 1);
+    expect(view.center.lat).toBeCloseTo(12.988, 1);
+
+    // Freely pannable: no maxBounds, so the map goes wherever it is told.
+    const escaped = await page.evaluate(() => {
+      const m = (window as unknown as { __ugisMap: MapHandle }).__ugisMap;
+      m.jumpTo({ center: [72.8777, 19.076], zoom: 9 });
+      return m.getCenter();
+    });
+    expect(escaped.lng).toBeCloseTo(72.8777, 1);
   });
 });
 

@@ -10,7 +10,7 @@ import type {
   Map as MapLibreMap,
   MapLayerMouseEvent,
 } from "maplibre-gl";
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 
 import { ISSUE_LABELS, STATUS_LABELS } from "@/lib/format";
 import {
@@ -19,6 +19,12 @@ import {
   HOTSPOT_SOURCE_ID,
   LAYERS,
   SOURCE_ID,
+  WARD_FETCH_ZOOM,
+  WARD_MIN_ZOOM,
+  WARD_SOURCE_ID,
+  ZONE_SOURCE_ID,
+  type BoundaryCollection,
+  type Bounds,
   type FeatureCollection,
   type HotspotCollection,
   type MapFeatureProperties,
@@ -33,6 +39,10 @@ export function MapView({
   data,
   hotspots,
   showHotspots,
+  zones,
+  wards,
+  initialBounds,
+  onNeedWards,
   focus,
   theme,
   selectedId,
@@ -41,6 +51,12 @@ export function MapView({
   data: FeatureCollection;
   hotspots: HotspotCollection;
   showHotspots: boolean;
+  zones: BoundaryCollection;
+  wards: BoundaryCollection;
+  /** Extent of the ward set; the map frames itself on it once, on arrival. */
+  initialBounds: Bounds | null;
+  /** Called the first time the map zooms in far enough to need ward outlines. */
+  onNeedWards: () => void;
   /** Coordinates to fly to, with a token so repeat clicks re-trigger. */
   focus: { center: [number, number]; token: number } | null;
   theme: "light" | "dark";
@@ -55,13 +71,58 @@ export function MapView({
   const dataRef = useRef(data);
   const hotspotsRef = useRef(hotspots);
   const showHotspotsRef = useRef(showHotspots);
+  const zonesRef = useRef(zones);
+  const wardsRef = useRef(wards);
+  const themeRef = useRef(theme);
+  const onNeedWardsRef = useRef(onNeedWards);
   const selectedIdRef = useRef(selectedId);
   const onSelectRef = useRef(onSelect);
+
+  const initialBoundsRef = useRef(initialBounds);
+
+  // Framing is a one-time action, not a synced value: re-applying it would
+  // yank the map back every time the extent request resolved.
+  const framedRef = useRef(false);
+
+  /**
+   * 2.3 — open framed on the Greater Bengaluru area.
+   *
+   * `fitBounds` rather than a fixed centre and zoom, because the right zoom
+   * depends on the viewport: the same city needs a very different zoom in a
+   * desktop rail-and-map layout than on a phone.
+   *
+   * Called from two places on purpose. The map is created inside an async
+   * effect (it waits on a dynamic import), so the extent request can resolve
+   * either side of it — whichever happens second does the framing, and
+   * `framedRef` makes sure it happens exactly once. Driving it only from the
+   * effect meant the map opened un-framed whenever the network won that race,
+   * which is most of the time on a warm cache.
+   *
+   * Deliberately no `maxBounds`. The framing is a starting point, not a fence:
+   * a report near the city edge is easier to place with its surroundings
+   * visible.
+   */
+  const frameToWards = useCallback((bounds: Bounds | null) => {
+    const map = mapRef.current;
+    if (!map || !bounds || framedRef.current) return;
+    framedRef.current = true;
+    map.fitBounds(bounds, {
+      // Keeps the outer wards clear of the rail edge and the map controls.
+      padding: { top: 32, bottom: 32, left: 24, right: 24 },
+      // Instant: this is the opening view, not a movement to watch.
+      duration: 0,
+    });
+  }, []);
 
   useEffect(() => {
     dataRef.current = data;
     hotspotsRef.current = hotspots;
     showHotspotsRef.current = showHotspots;
+    zonesRef.current = zones;
+    wardsRef.current = wards;
+    initialBoundsRef.current = initialBounds;
+    themeRef.current = theme;
+    onNeedWardsRef.current = onNeedWards;
     selectedIdRef.current = selectedId;
     onSelectRef.current = onSelect;
   });
@@ -136,6 +197,99 @@ export function MapView({
        */
       const install = () => {
         if (map.getSource(SOURCE_ID)) return;
+
+        /**
+         * 2.3 — zone and ward outlines.
+         *
+         * Added first, and anchored *beneath the basemap's own label layers*
+         * rather than on top of the whole style. Appending them like the data
+         * layers would draw administrative hairlines over street names, and
+         * put them above the hotspot rings they are meant to sit behind.
+         */
+        const firstSymbolId = map
+          .getStyle()
+          .layers?.find((layer) => layer.type === "symbol")?.id;
+
+        // Light basemap gets a darker line, dark basemap a lighter one; the
+        // same grey on both would vanish into one of them. Shifted cool so it
+        // separates from CARTO's neutral-grey road network.
+        const boundaryColor = themeRef.current === "dark" ? "#94a7c9" : "#4d5f80";
+
+        map.addSource(ZONE_SOURCE_ID, {
+          type: "geojson",
+          data: zonesRef.current,
+        });
+
+        // Wards start empty and are filled in once the map zooms far enough in
+        // to draw them — see the zoom handler below.
+        map.addSource(WARD_SOURCE_ID, {
+          type: "geojson",
+          data: wardsRef.current,
+        });
+
+        map.addLayer(
+          {
+            id: LAYERS.wardOutline,
+            type: "line",
+            source: WARD_SOURCE_ID,
+            minzoom: WARD_MIN_ZOOM,
+            layout: {
+              // Dashes are what make these read as administrative edges rather
+              // than another road. Solid grey hairlines over CARTO's grey
+              // street network are genuinely hard to tell apart.
+              "line-cap": "butt",
+              "line-join": "round",
+            },
+            paint: {
+              "line-dasharray": [3, 2],
+              "line-color": boundaryColor,
+              /*
+               * Constant width, deliberately.
+               *
+               * MapLibre scales `line-dasharray` *by the line width*, so a
+               * zoom-interpolated width resizes the dash pattern continuously
+               * and re-rasterises it per zoom level. At the 0.6 px end that
+               * left ~1.5 px dashes with ~1.2 px gaps, which renders as a
+               * broken, patchy line rather than a dashed one. Holding the
+               * width fixed keeps the pattern stable; visibility is handled by
+               * opacity instead, which interpolates cleanly.
+               */
+              "line-width": 1.1,
+              // Fades in across a zoom rather than snapping on, so crossing the
+              // threshold reads as detail arriving instead of a layer blinking.
+              "line-opacity": [
+                "interpolate",
+                ["linear"],
+                ["zoom"],
+                WARD_MIN_ZOOM, 0,
+                12.6, 0.6,
+              ],
+            },
+          },
+          firstSymbolId,
+        );
+
+        map.addLayer(
+          {
+            id: LAYERS.zoneOutline,
+            type: "line",
+            source: ZONE_SOURCE_ID,
+            paint: {
+              "line-color": boundaryColor,
+              "line-width": ["interpolate", ["linear"], ["zoom"], 8, 1, 12, 1.6, 16, 2.4],
+              // Eases off once wards are drawn so the two do not read as equals.
+              "line-opacity": [
+                "interpolate",
+                ["linear"],
+                ["zoom"],
+                8, 0.6,
+                12, 0.55,
+                14, 0.4,
+              ],
+            },
+          },
+          firstSymbolId,
+        );
 
         map.addSource(SOURCE_ID, {
           type: "geojson",
@@ -280,6 +434,18 @@ export function MapView({
       // Fires after setStyle swaps the basemap.
       map.on("styledata", install);
 
+      // Covers the case where the extent arrived before the map existed.
+      map.on("load", () => frameToWards(initialBoundsRef.current));
+
+      /**
+       * Ward outlines are ~165 kB gzipped and invisible below
+       * {@link WARD_MIN_ZOOM}, so they are not fetched until the map is on its
+       * way there. Most visits never zoom in and never pay for them.
+       */
+      map.on("zoom", () => {
+        if (map.getZoom() >= WARD_FETCH_ZOOM) onNeedWardsRef.current();
+      });
+
       // A cluster zooms to the level where it breaks apart.
       map.on("click", LAYERS.clusters, (event: MapLayerMouseEvent) => {
         const feature = event.features?.[0];
@@ -368,6 +534,24 @@ export function MapView({
       | undefined;
     source?.setData(hotspots);
   }, [hotspots]);
+
+  useEffect(() => {
+    const source = mapRef.current?.getSource(ZONE_SOURCE_ID) as
+      | GeoJSONSource
+      | undefined;
+    source?.setData(zones);
+  }, [zones]);
+
+  useEffect(() => {
+    const source = mapRef.current?.getSource(WARD_SOURCE_ID) as
+      | GeoJSONSource
+      | undefined;
+    source?.setData(wards);
+  }, [wards]);
+
+  useEffect(() => {
+    frameToWards(initialBounds);
+  }, [initialBounds, frameToWards]);
 
   useEffect(() => {
     const map = mapRef.current;

@@ -1,3 +1,9 @@
+import type {
+  FeatureCollection as GeoJsonFeatureCollection,
+  MultiPolygon,
+  Polygon,
+} from "geojson";
+
 import type { ComplaintStatus, IssueType } from "./api";
 
 /** Bangalore. Zoom 11 covers the city without losing street context. */
@@ -17,8 +23,14 @@ export const BASEMAPS = {
 
 export const SOURCE_ID = "complaints";
 export const HOTSPOT_SOURCE_ID = "hotspots";
+export const ZONE_SOURCE_ID = "zones";
+export const WARD_SOURCE_ID = "wards";
 
 export const LAYERS = {
+  // Boundaries are inserted beneath the basemap's own labels, so they sit
+  // under everything that carries data. Context, not content.
+  zoneOutline: "zones-outline",
+  wardOutline: "wards-outline",
   heat: "complaints-heat",
   // Sits below everything else so a cluster bubble lands inside its ring.
   hotspotRing: "hotspots-ring",
@@ -26,6 +38,18 @@ export const LAYERS = {
   clusterCount: "complaints-cluster-count",
   point: "complaints-point",
 } as const;
+
+/**
+ * Zoom at which individual wards start to appear.
+ *
+ * 369 outlines at city zoom is a grey mesh that hides the reports underneath —
+ * the whole point of the layer is lost. Zones carry the shape until there is
+ * enough room for wards to mean something, which is around neighbourhood zoom.
+ */
+export const WARD_MIN_ZOOM = 11.2;
+
+/** Fetched slightly before they are drawn, so crossing the threshold is not a wait. */
+export const WARD_FETCH_ZOOM = WARD_MIN_ZOOM - 0.8;
 
 export type MapFeatureProperties = {
   trackingId: string;
@@ -91,6 +115,71 @@ export async function fetchMapFeatures(
   });
   if (!res.ok) throw new Error(`Map data failed (${res.status})`);
   return (await res.json()) as FeatureCollection;
+}
+
+/** Ward and zone outlines. Polygons, so only the shape and a label matter. */
+export type BoundaryProperties = {
+  zone?: string;
+  zoneName?: string;
+  corporation?: string;
+  wardId?: string;
+  wardName?: string;
+  wardCount?: number;
+};
+
+/**
+ * The real GeoJSON types rather than a hand-written shape: MapLibre's
+ * `setData` is typed against them, and an approximation here would only be
+ * assignable via a cast — which is how a genuinely wrong geometry gets in.
+ */
+export type BoundaryCollection = GeoJsonFeatureCollection<
+  Polygon | MultiPolygon,
+  BoundaryProperties
+>;
+
+export const EMPTY_BOUNDARIES: BoundaryCollection = {
+  type: "FeatureCollection",
+  features: [],
+};
+
+/** [[west, south], [east, north]] — the shape MapLibre's fitBounds takes. */
+export type Bounds = [[number, number], [number, number]];
+
+export async function fetchZoneBoundaries(
+  signal?: AbortSignal,
+): Promise<BoundaryCollection> {
+  const res = await fetch("/api/wards/zones/geojson", { signal });
+  if (!res.ok) throw new Error(`Zone boundaries failed (${res.status})`);
+  return (await res.json()) as BoundaryCollection;
+}
+
+export async function fetchWardBoundaries(
+  signal?: AbortSignal,
+): Promise<BoundaryCollection> {
+  const res = await fetch("/api/wards/geojson", { signal });
+  if (!res.ok) throw new Error(`Ward boundaries failed (${res.status})`);
+  return (await res.json()) as BoundaryCollection;
+}
+
+/**
+ * The extent of the ward set, for framing the map on open.
+ *
+ * Read from the data rather than hard-coded, so the framing follows the
+ * boundaries if they are ever reloaded with a different footprint.
+ */
+export async function fetchWardBounds(signal?: AbortSignal): Promise<Bounds> {
+  const res = await fetch("/api/wards/extent", { signal });
+  if (!res.ok) throw new Error(`Ward extent failed (${res.status})`);
+  const e = (await res.json()) as {
+    minLng: number;
+    minLat: number;
+    maxLng: number;
+    maxLat: number;
+  };
+  return [
+    [e.minLng, e.minLat],
+    [e.maxLng, e.maxLat],
+  ];
 }
 
 export async function fetchHotspots(

@@ -203,6 +203,35 @@ knowing if you ever swap it for a newer one:
 Aerocity in North and Kadirenahalli in South. The key is
 `(corporation_id, ward_id)`.
 
+### Boundaries on the map
+
+| Endpoint | What |
+|---|---|
+| `GET /api/wards/zones/geojson` | 10 zone outlines, dissolved with `ST_Union` |
+| `GET /api/wards/geojson` | 369 ward outlines |
+| `GET /api/wards/extent` | bounding box, for framing the map |
+
+The dissolve is area-exact — the zone polygons sum to the same 716.368 km² as
+the wards they came from. Two zones are genuinely MultiPolygons, and
+Byatarayanapura carries a 0.41 km² hole where Yelahanka's Aerocity ward is
+enclosed inside it. Both are real, not dissolve artefacts.
+
+Zones draw at every zoom; wards only past zoom 11.2, and are not even fetched
+until the map approaches that — 369 outlines at city zoom is a grey mesh that
+hides the reports underneath. Both are inserted *beneath the basemap's label
+layers*, so they can never cover a hotspot ring or a report.
+
+Ward outlines are dashed. That is not decoration: a solid grey hairline is
+genuinely hard to tell from CARTO's grey road network. Their `line-width` is
+constant on purpose — MapLibre scales `line-dasharray` by line width, so a
+zoom-interpolated width resizes the dash pattern continuously and renders it as
+a broken, patchy line rather than a dashed one.
+
+The map opens with `fitBounds` on the ward extent rather than a fixed centre
+and zoom, because the right zoom depends on the viewport — the same city needs
+zoom 10.7 in a desktop rail-and-map layout and 9.5 on a phone. There is
+deliberately no `maxBounds`: the framing is a starting point, not a fence.
+
 Every new report is tagged with the ward containing it via `ST_Contains`. A
 point outside every ward is recorded as `ward_match = 'OUTSIDE'` with a null
 ward rather than rejected — the GBA area has edges, and a report just beyond one

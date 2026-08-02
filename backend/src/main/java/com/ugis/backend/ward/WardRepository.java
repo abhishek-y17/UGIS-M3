@@ -31,4 +31,93 @@ public interface WardRepository extends JpaRepository<Ward, UUID> {
 			LIMIT 1
 			""", nativeQuery = true)
 	Optional<UUID> findIdContaining(@Param("lng") double lng, @Param("lat") double lat);
+
+	/**
+	 * All 369 ward outlines as a GeoJSON FeatureCollection.
+	 *
+	 * <p>Assembled by Postgres rather than mapped through JTS and a DTO. This is
+	 * a straight projection with no per-feature logic — going via entities would
+	 * mean loading 369 polygons into the heap to immediately serialise them
+	 * back out, and {@code json_build_object} does it in one pass.
+	 *
+	 * <p>{@code tolerance} is in degrees. Full precision is roughly 1.9 MB of
+	 * JSON, which is a lot to push at a phone for what renders as a hairline;
+	 * see {@link WardController} for how the default was chosen.
+	 */
+	@Query(value = """
+			SELECT json_build_object(
+			    'type', 'FeatureCollection',
+			    'features', COALESCE(json_agg(json_build_object(
+			        'type', 'Feature',
+			        'geometry', ST_AsGeoJSON(ST_SimplifyPreserveTopology(boundary, :tolerance), 5)::json,
+			        'properties', json_build_object(
+			            'wardId', ward_id,
+			            'wardName', ward_name,
+			            'corporation', corporation,
+			            'zone', zone,
+			            'zoneName', zone_name
+			        )
+			    )), '[]'::json)
+			)::text
+			FROM wards
+			""", nativeQuery = true)
+	String wardBoundariesGeoJson(@Param("tolerance") double tolerance);
+
+	/**
+	 * 2.3 — zone outlines, dissolved from the wards that make them up.
+	 *
+	 * <p>{@code ST_Union} as an aggregate merges the member polygons and drops
+	 * the shared interior edges, so ten zone outlines come back rather than 369
+	 * ward outlines drawn on top of each other. Grouping is on
+	 * {@code (corporation_id, zone)} because zone codes are only "Zone1"/"Zone2"
+	 * and repeat across all five corporations.
+	 *
+	 * <p>Two zones legitimately come back as MultiPolygons, and one carries a
+	 * 0.41 km² hole where the Aerocity ward of another zone is enclosed inside
+	 * it. Both are real features of the boundary set, not dissolve artefacts.
+	 */
+	@Query(value = """
+			WITH zones AS (
+			    SELECT corporation_id,
+			           corporation,
+			           zone,
+			           zone_name,
+			           count(*) AS ward_count,
+			           ST_Union(boundary) AS geom
+			    FROM wards
+			    GROUP BY corporation_id, corporation, zone, zone_name
+			)
+			SELECT json_build_object(
+			    'type', 'FeatureCollection',
+			    'features', COALESCE(json_agg(json_build_object(
+			        'type', 'Feature',
+			        'geometry', ST_AsGeoJSON(ST_SimplifyPreserveTopology(geom, :tolerance), 5)::json,
+			        'properties', json_build_object(
+			            'zoneKey', corporation_id || '-' || zone,
+			            'zone', zone,
+			            'zoneName', zone_name,
+			            'corporation', corporation,
+			            'corporationId', corporation_id,
+			            'wardCount', ward_count
+			        )
+			    )), '[]'::json)
+			)::text
+			FROM zones
+			""", nativeQuery = true)
+	String zoneBoundariesGeoJson(@Param("tolerance") double tolerance);
+
+	/**
+	 * Bounding box of every ward, for framing the map on first load.
+	 *
+	 * <p>Derived rather than hard-coded so it stays correct if the boundary set
+	 * is ever reloaded with a different footprint.
+	 */
+	@Query(value = """
+			SELECT json_build_object(
+			    'minLng', ST_XMin(e), 'minLat', ST_YMin(e),
+			    'maxLng', ST_XMax(e), 'maxLat', ST_YMax(e)
+			)::text
+			FROM (SELECT ST_Extent(boundary) AS e FROM wards) s
+			""", nativeQuery = true)
+	String extentJson();
 }
