@@ -32,11 +32,12 @@ export const LAYERS = {
   zoneOutline: "zones-outline",
   wardOutline: "wards-outline",
   heat: "complaints-heat",
-  // Sits below everything else so a cluster bubble lands inside its ring.
-  hotspotRing: "hotspots-ring",
+  // A soft radial glow, not an outline — see MapView for why.
+  hotspotGlow: "hotspots-glow",
   clusters: "complaints-clusters",
   clusterCount: "complaints-cluster-count",
   point: "complaints-point",
+  pointIcon: "complaints-point-icon",
 } as const;
 
 /**

@@ -13,10 +13,10 @@ import type {
 import { useCallback, useEffect, useRef } from "react";
 
 import { ISSUE_LABELS, STATUS_LABELS } from "@/lib/format";
+import { ALL_ISSUE_TYPES, ISSUE_STYLES, issueIconSvg } from "@/lib/issueStyle";
 import {
   BANGALORE,
   BASEMAPS,
-  HOTSPOT_SOURCE_ID,
   LAYERS,
   SOURCE_ID,
   WARD_FETCH_ZOOM,
@@ -26,7 +26,6 @@ import {
   type BoundaryCollection,
   type Bounds,
   type FeatureCollection,
-  type HotspotCollection,
   type MapFeatureProperties,
 } from "@/lib/map";
 
@@ -37,28 +36,21 @@ import {
  */
 export function MapView({
   data,
-  hotspots,
-  showHotspots,
   zones,
   wards,
   initialBounds,
   onNeedWards,
-  focus,
   theme,
   selectedId,
   onSelect,
 }: {
   data: FeatureCollection;
-  hotspots: HotspotCollection;
-  showHotspots: boolean;
   zones: BoundaryCollection;
   wards: BoundaryCollection;
   /** Extent of the ward set; the map frames itself on it once, on arrival. */
   initialBounds: Bounds | null;
   /** Called the first time the map zooms in far enough to need ward outlines. */
   onNeedWards: () => void;
-  /** Coordinates to fly to, with a token so repeat clicks re-trigger. */
-  focus: { center: [number, number]; token: number } | null;
   theme: "light" | "dark";
   selectedId: string | null;
   onSelect: (trackingId: string | null) => void;
@@ -69,8 +61,6 @@ export function MapView({
   // Long-lived MapLibre listeners read through refs so they never need
   // re-registering when props change. Updated in an effect, not during render.
   const dataRef = useRef(data);
-  const hotspotsRef = useRef(hotspots);
-  const showHotspotsRef = useRef(showHotspots);
   const zonesRef = useRef(zones);
   const wardsRef = useRef(wards);
   const themeRef = useRef(theme);
@@ -116,8 +106,6 @@ export function MapView({
 
   useEffect(() => {
     dataRef.current = data;
-    hotspotsRef.current = hotspots;
-    showHotspotsRef.current = showHotspots;
     zonesRef.current = zones;
     wardsRef.current = wards;
     initialBoundsRef.current = initialBounds;
@@ -195,8 +183,49 @@ export function MapView({
        * Sources and layers belong to the style, so they must be recreated every
        * time a style loads — including after a theme swap.
        */
+      /*
+       * Rasterised once; `setStyle` drops registered images, so install()
+       * re-adds them from these on every style load.
+       *
+       * Failure here must never take the map down with it. An earlier version
+       * let the rejection escape, which skipped every `addLayer` below it and
+       * produced a fully blank map — no reports, no boundaries, no error a
+       * user could see. Without icons the pins still carry their type in the
+       * fill colour, which is a far smaller loss.
+       */
+      let iconBitmaps: [string, ImageData][] = [];
+      try {
+        iconBitmaps = await loadIssueIcons();
+      } catch (err) {
+        console.warn("Issue-type icons unavailable; pins fall back to colour", err);
+      }
+      if (cancelled) return;
+
+      /*
+       * `styledata` fires repeatedly and at points where the style is only
+       * partly rebuilt, so a single "have we installed yet?" flag is not
+       * enough — whichever source it keys on can disagree with the others,
+       * and the re-run then throws partway through and leaves the style half
+       * built (`Source "zones" already exists`, and no report pins after it).
+       *
+       * Making each addition individually idempotent removes the question
+       * entirely: whatever survived a reload is left alone, whatever did not
+       * is recreated.
+       */
+      type SourceSpec = Parameters<typeof map.addSource>[1];
+      type LayerSpec = Parameters<typeof map.addLayer>[0];
+
+      const ensureSource = (id: string, spec: SourceSpec) => {
+        if (!map.getSource(id)) map.addSource(id, spec);
+      };
+      const ensureLayer = (spec: LayerSpec, before?: string) => {
+        if (!map.getLayer(spec.id)) map.addLayer(spec, before);
+      };
+
       const install = () => {
-        if (map.getSource(SOURCE_ID)) return;
+        for (const [id, bitmap] of iconBitmaps) {
+          if (!map.hasImage(id)) map.addImage(id, bitmap);
+        }
 
         /**
          * 2.3 — zone and ward outlines.
@@ -204,7 +233,7 @@ export function MapView({
          * Added first, and anchored *beneath the basemap's own label layers*
          * rather than on top of the whole style. Appending them like the data
          * layers would draw administrative hairlines over street names, and
-         * put them above the hotspot rings they are meant to sit behind.
+         * put them above the reports they are meant to sit behind.
          */
         const firstSymbolId = map
           .getStyle()
@@ -215,19 +244,19 @@ export function MapView({
         // separates from CARTO's neutral-grey road network.
         const boundaryColor = themeRef.current === "dark" ? "#94a7c9" : "#4d5f80";
 
-        map.addSource(ZONE_SOURCE_ID, {
+        ensureSource(ZONE_SOURCE_ID, {
           type: "geojson",
           data: zonesRef.current,
         });
 
         // Wards start empty and are filled in once the map zooms far enough in
         // to draw them — see the zoom handler below.
-        map.addSource(WARD_SOURCE_ID, {
+        ensureSource(WARD_SOURCE_ID, {
           type: "geojson",
           data: wardsRef.current,
         });
 
-        map.addLayer(
+        ensureLayer(
           {
             id: LAYERS.wardOutline,
             type: "line",
@@ -269,7 +298,7 @@ export function MapView({
           firstSymbolId,
         );
 
-        map.addLayer(
+        ensureLayer(
           {
             id: LAYERS.zoneOutline,
             type: "line",
@@ -291,19 +320,27 @@ export function MapView({
           firstSymbolId,
         );
 
-        map.addSource(SOURCE_ID, {
+        ensureSource(SOURCE_ID, {
           type: "geojson",
           data: dataRef.current,
           cluster: true,
           // Stop clustering once streets are legible so individual reports
           // become addressable at neighbourhood zoom.
           clusterMaxZoom: 14,
-          clusterRadius: 55,
+          /*
+           * 45 px rather than 55. Supercluster re-clusters at every integer
+           * zoom, so the radius sets how much a bubble has to be pulled apart
+           * before it splits: a wide radius holds big clusters together for
+           * several zoom levels and then dumps them into many at once. A
+           * tighter radius splits earlier and in smaller steps, which is what
+           * makes zooming feel like a cluster dividing rather than popping.
+           */
+          clusterRadius: 45,
         });
 
-        // Hotspot glow — strongest zoomed out, faded once clusters and points
-        // carry the detail.
-        map.addLayer({
+        // Density wash — strongest zoomed out, faded once clusters and pins
+        // carry the detail themselves.
+        ensureLayer({
           id: LAYERS.heat,
           type: "heatmap",
           source: SOURCE_ID,
@@ -327,77 +364,48 @@ export function MapView({
         });
 
         /**
-         * 2.4.3 — DBSCAN hotspots.
+         * Cluster bubbles are deliberately **neutral** — one dark (or light)
+         * bubble carrying a count, with no type colour.
          *
-         * Added before the cluster layers so a cluster bubble is drawn *inside*
-         * its ring: the ring says "this is a computed hotspot", the bubble in
-         * the middle already says how many. Stroke only, and wider than any
-         * cluster bubble, so the two never read as the same thing.
-         *
-         * The ring is sized in pixels rather than to `radiusMeters`, because a
-         * real hotspot is tens of metres across — true to scale it would be
-         * under a pixel at city zoom, invisible exactly when it is being
-         * looked for. The metre figure is shown in the rail instead.
+         * The alternative, tinting by dominant type, was tried and rejected:
+         * it reads as "this area is potholes" when the dominant type may hold
+         * a bare plurality, and it puts the type palette on the one mark that
+         * is explicitly a summary. Keeping clusters neutral leaves colour
+         * meaning exactly one thing — the type of a single report — and lets
+         * the pins carry it without competition.
          */
-        map.addSource(HOTSPOT_SOURCE_ID, {
-          type: "geojson",
-          data: hotspotsRef.current,
-        });
+        const clusterFill = themeRef.current === "dark" ? "#e7e5e4" : "#1c1917";
+        const clusterText = themeRef.current === "dark" ? "#1c1917" : "#ffffff";
 
-        map.addLayer({
-          id: LAYERS.hotspotRing,
-          type: "circle",
-          source: HOTSPOT_SOURCE_ID,
-          layout: {
-            visibility: showHotspotsRef.current ? "visible" : "none",
-          },
-          paint: {
-            "circle-color": "rgba(0,0,0,0)",
-            "circle-radius": [
-              "step",
-              ["get", "reportCount"],
-              26, 10,
-              34, 30,
-              44, 75,
-              54,
-            ],
-            "circle-stroke-width": 2.5,
-            "circle-stroke-color": "#f59e0b",
-            "circle-stroke-opacity": 0.9,
-          },
-        });
-
-        // Cluster bubbles: radius and colour step with the count so density
-        // reads at a glance.
-        map.addLayer({
+        ensureLayer({
           id: LAYERS.clusters,
           type: "circle",
           source: SOURCE_ID,
           filter: ["has", "point_count"],
           paint: {
-            "circle-color": [
-              "step",
-              ["get", "point_count"],
-              "#fb923c", 10,
-              "#f97316", 30,
-              "#ef4444", 75,
-              "#be123c",
-            ],
+            "circle-color": clusterFill,
+            // Grows smoothly with the count rather than in steps, so a cluster
+            // splitting into two does not jump size.
             "circle-radius": [
-              "step",
+              "interpolate",
+              ["linear"],
               ["get", "point_count"],
-              18, 10,
-              24, 30,
-              32, 75,
-              40,
+              2, 15,
+              10, 19,
+              30, 24,
+              75, 30,
+              200, 36,
             ],
-            "circle-opacity": 0.92,
-            "circle-stroke-width": 5,
-            "circle-stroke-color": "rgba(239,68,68,0.22)",
+            "circle-opacity": 0.95,
+            "circle-stroke-width": 3,
+            "circle-stroke-color":
+              themeRef.current === "dark"
+                ? "rgba(28,25,23,0.55)"
+                : "rgba(255,255,255,0.65)",
           },
         });
 
-        map.addLayer({
+        ensureLayer({
           id: LAYERS.clusterCount,
           type: "symbol",
           source: SOURCE_ID,
@@ -405,27 +413,65 @@ export function MapView({
           layout: {
             "text-field": ["get", "point_count_abbreviated"],
             "text-font": ["Open Sans Bold", "Arial Unicode MS Bold"],
-            "text-size": 13,
+            "text-size": ["interpolate", ["linear"], ["get", "point_count"], 2, 12, 75, 15],
+            "text-allow-overlap": true,
           },
-          paint: { "text-color": "#ffffff" },
+          paint: { "text-color": clusterText },
         });
 
-        map.addLayer({
+        /**
+         * Individual reports: fill carries the issue type, the icon on top
+         * repeats it.
+         *
+         * Status moved to the stroke when type took over the fill. It still
+         * needs somewhere to live — a resolved report should not look like an
+         * open one — but type is what someone scanning the map is reading for.
+         */
+        ensureLayer({
           id: LAYERS.point,
           type: "circle",
           source: SOURCE_ID,
           filter: ["!", ["has", "point_count"]],
           paint: {
-            "circle-color": [
+            "circle-color": issueColorExpression(),
+            "circle-radius": selectedRadius(selectedIdRef.current),
+            "circle-stroke-width": 2.5,
+            "circle-stroke-color": [
               "match",
               ["get", "status"],
               "RESOLVED", "#10b981",
-              "IN_PROGRESS", "#3b82f6",
-              "#ef4444",
+              "IN_PROGRESS", "#60a5fa",
+              "#ffffff",
             ],
-            "circle-radius": selectedRadius(selectedIdRef.current),
-            "circle-stroke-width": 2.5,
-            "circle-stroke-color": "#ffffff",
+          },
+        });
+
+        ensureLayer({
+          id: LAYERS.pointIcon,
+          type: "symbol",
+          source: SOURCE_ID,
+          filter: ["!", ["has", "point_count"]],
+          layout: {
+            "icon-image": issueIconExpression(),
+            /*
+             * Sprites are 72 px, so these factors are small by construction:
+             * the glyph is sized to sit *inside* the pin, at roughly the pin's
+             * radius. Anything larger spills over the circle and the two stop
+             * reading as one mark.
+             */
+            "icon-size": [
+              "interpolate",
+              ["linear"],
+              ["zoom"],
+              13, 0.1,
+              15, 0.15,
+              17.5, 0.2,
+            ],
+            "icon-allow-overlap": true,
+            "icon-ignore-placement": true,
+          },
+          paint: {
+            "icon-opacity": ["interpolate", ["linear"], ["zoom"], 12.5, 0, 13.6, 1],
           },
         });
       };
@@ -529,13 +575,6 @@ export function MapView({
   }, [data]);
 
   useEffect(() => {
-    const source = mapRef.current?.getSource(HOTSPOT_SOURCE_ID) as
-      | GeoJSONSource
-      | undefined;
-    source?.setData(hotspots);
-  }, [hotspots]);
-
-  useEffect(() => {
     const source = mapRef.current?.getSource(ZONE_SOURCE_ID) as
       | GeoJSONSource
       | undefined;
@@ -552,23 +591,6 @@ export function MapView({
   useEffect(() => {
     frameToWards(initialBounds);
   }, [initialBounds, frameToWards]);
-
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map?.getLayer(LAYERS.hotspotRing)) return;
-    map.setLayoutProperty(
-      LAYERS.hotspotRing,
-      "visibility",
-      showHotspots ? "visible" : "none",
-    );
-  }, [showHotspots]);
-
-  // Keyed on the token, not the coordinates, so choosing the same hotspot
-  // twice flies there again instead of doing nothing.
-  useEffect(() => {
-    if (!focus) return;
-    mapRef.current?.easeTo({ center: focus.center, zoom: 16, duration: 800 });
-  }, [focus?.token, focus]);
 
   // Enlarge the selected point and bring it into view.
   useEffect(() => {
@@ -601,13 +623,108 @@ export function MapView({
   );
 }
 
-/** Grows whichever point matches the current selection. */
-function selectedRadius(selectedId: string | null) {
+/**
+ * `match` on issueType → fill colour, built from the shared palette so the map
+ * and the legend can never drift apart.
+ */
+function issueColorExpression() {
+  const cases = ALL_ISSUE_TYPES.flatMap((type) => [type, ISSUE_STYLES[type].color]);
   return [
+    "match",
+    ["get", "issueType"],
+    ...cases,
+    ISSUE_STYLES.OTHER.color,
+  ] as unknown as string;
+}
+
+function issueIconExpression() {
+  const cases = ALL_ISSUE_TYPES.flatMap((type) => [type, ISSUE_STYLES[type].icon]);
+  return [
+    "match",
+    ["get", "issueType"],
+    ...cases,
+    ISSUE_STYLES.OTHER.icon,
+  ] as unknown as string;
+}
+
+/**
+ * Rasterises each type icon into a MapLibre sprite.
+ *
+ * MapLibre symbol layers take images, not markup, so the shared SVG path data
+ * is drawn to a canvas once and handed over as an ImageBitmap. Done at 3× the
+ * drawn size because the sprite is fixed at upload and would otherwise soften
+ * on a retina screen or when `icon-size` grows with zoom.
+ *
+ * White glyphs: every pin fill in the palette is saturated enough to carry
+ * white, and one colour avoids a second sprite per type.
+ */
+async function loadIssueIcons(): Promise<[string, ImageData][]> {
+  const SIZE = 72;
+
+  /*
+   * Via <img> and a canvas, not `createImageBitmap(blob)`.
+   *
+   * Chromium rejects SVG blobs passed to createImageBitmap — it needs an
+   * intrinsic size it will not infer from markup — and the rejection landed in
+   * the middle of map setup, so `install()` never ran and the map came up with
+   * no layers at all. Decoding through an <img> gives the SVG a size from its
+   * width/height attributes, and ImageData is the least ambiguous thing to
+   * hand MapLibre.
+   */
+  const decode = (svg: string) =>
+    new Promise<HTMLImageElement>((resolve, reject) => {
+      const img = new Image(SIZE, SIZE);
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error("icon decode failed"));
+      img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+    });
+
+  const canvas = document.createElement("canvas");
+  canvas.width = SIZE;
+  canvas.height = SIZE;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  if (!ctx) return [];
+
+  const out: [string, ImageData][] = [];
+  for (const type of ALL_ISSUE_TYPES) {
+    const { icon } = ISSUE_STYLES[type];
+    const img = await decode(issueIconSvg(icon, "#ffffff", SIZE));
+    ctx.clearRect(0, 0, SIZE, SIZE);
+    ctx.drawImage(img, 0, 0, SIZE, SIZE);
+    out.push([icon, ctx.getImageData(0, 0, SIZE, SIZE)]);
+  }
+  return out;
+}
+
+/**
+ * Pin radius: grows with zoom, and grows again for the selected report.
+ *
+ * Zoom-dependent because the pin now has to hold an icon. A fixed 7 px dot
+ * leaves room for a glyph of about five pixels, which is a smudge — the pin
+ * has to open up as it becomes the thing being looked at.
+ */
+function selectedRadius(selectedId: string | null) {
+  /*
+   * The zoom interpolation has to be the OUTER expression, with the
+   * selected/unselected choice inside each stop — not the other way round.
+   * MapLibre only allows `["zoom"]` at the top level of a property
+   * expression; nesting it inside a `case` fails validation and the layer is
+   * silently never added, taking every report pin off the map with it.
+   */
+  const pick = (selected: number, normal: number) => [
     "case",
     ["==", ["get", "trackingId"], selectedId ?? "__none__"],
-    11,
-    7,
+    selected,
+    normal,
+  ];
+
+  return [
+    "interpolate",
+    ["linear"],
+    ["zoom"],
+    12, pick(9, 6),
+    15, pick(13, 9.5),
+    17.5, pick(16, 12.5),
   ] as unknown as number;
 }
 

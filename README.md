@@ -169,6 +169,36 @@ being written. **This is development-only** — it doesn't survive a container
 rebuild and won't work across replicas. Cloudflare R2 becomes a second
 implementation of that interface; no calling code changes.
 
+## Issue types on the map
+
+Each report is drawn as a pin whose fill carries its issue type and whose icon
+repeats it. Colour is never the only channel — roughly one man in twelve cannot
+separate red from green reliably, and a 6 px dot at city zoom is too small to
+read a hue from anyway.
+
+| Type | Colour | Icon |
+|---|---|---|
+| Pothole | red | cavity |
+| Garbage | muted green | bin |
+| Sewage | amber | droplet |
+| Drainage | blue | waves |
+| Street light | violet | lamp |
+| Other | slate | marker |
+
+The palette lives in one place, `frontend/src/lib/issueStyle.ts`, shared by the
+map layers and the legend so a legend entry cannot disagree with the pin it
+describes. When the CV service (Phase 3) starts predicting a class, its output
+maps straight onto these keys.
+
+Status moved to the pin's stroke when type took over the fill — green for
+resolved, blue for in progress, white for reported.
+
+**Cluster bubbles stay neutral**, a dark or light circle carrying a count.
+Tinting them by dominant type was tried and rejected: it reads as "this area is
+potholes" when the dominant type may hold a bare plurality, and it puts the
+type palette on the one mark that is explicitly a summary. Neutral clusters
+leave colour meaning exactly one thing — the type of a single report.
+
 ## Ward boundaries
 
 369 Greater Bengaluru Authority wards across five corporations. The table is
@@ -289,9 +319,14 @@ serving tiles with HTTP 200 — a pixel check would pass a blank map.
 ## Status
 
 Roadmap **Phase 0, Phase 1 and Phase 2 are complete**: schema, REST API, photo
-upload, the report → track UI, the live map with clustering and a heatmap,
-DBSCAN hotspot detection, and GBA ward boundaries with `ST_Contains` routing.
-Installable as a PWA.
+upload, the report → track UI, the live map with clustering, type-coded pins,
+zone and ward overlays, GBA ward boundaries with `ST_Contains` routing, and
+DBSCAN hotspot detection. Installable as a PWA.
+
+The DBSCAN hotspot endpoints (`/api/complaints/hotspots`, `/nearby`) are built
+and tested but **not shown on the map** — the overlay was pulled for now
+because a hotspot marker among individual pins read as clutter rather than as a
+property of the area. Clustering carries the density signal instead.
 
 **Heatmap and hotspots are not the same thing**, and the map keeps them apart.
 The heatmap is a rendering of density that changes as you zoom. A hotspot is

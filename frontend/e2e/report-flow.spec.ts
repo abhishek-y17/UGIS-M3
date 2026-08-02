@@ -10,6 +10,8 @@ type MapHandle = {
   getZoom(): number;
   getCenter(): { lng: number; lat: number };
   jumpTo(options: { center?: [number, number]; zoom?: number }): void;
+  getPaintProperty(layer: string, name: string): unknown;
+  hasImage(id: string): boolean;
 };
 
 /** Somewhere in Bangalore, inside the region the backend accepts. */
@@ -553,6 +555,130 @@ test.describe("map", () => {
   });
 });
 
+test.describe("issue type styling", () => {
+  /**
+   * One report of each type, served to the map instead of seeded, so the
+   * database stays empty and the assertions do not depend on whatever else
+   * happens to be in it.
+   */
+  const TYPED_REPORTS = {
+    type: "FeatureCollection",
+    features: [
+      "POTHOLE",
+      "GARBAGE",
+      "SEWAGE",
+      "DRAINAGE",
+      "STREETLIGHT",
+      "OTHER",
+    ].map((issueType, i) => ({
+      type: "Feature",
+      geometry: { type: "Point", coordinates: [77.5 + i * 0.25, 12.95] },
+      properties: {
+        trackingId: `BLR-TYP${i}0`,
+        issueType,
+        status: "REPORTED",
+        addressText: `${issueType} probe`,
+        thumbnailUrl: null,
+        createdAt: new Date().toISOString(),
+      },
+    })),
+  };
+
+  test("legend lists every type the map can draw", async ({ page }) => {
+    await page.goto("/map");
+
+    const legend = page.getByRole("button", { name: /issue types/i });
+    await expect(legend).toBeVisible();
+    await expect(legend).toHaveAttribute("aria-expanded", "false");
+
+    await legend.click();
+    await expect(legend).toHaveAttribute("aria-expanded", "true");
+
+    // A legend that omitted a type the map still draws would be worse than no
+    // legend, so this asserts the full set rather than the four primaries.
+    for (const label of [
+      "Pothole",
+      "Garbage",
+      "Sewage",
+      "Drainage",
+      "Street light",
+      "Other",
+    ]) {
+      await expect(
+        page.getByTestId("map-legend").getByText(label, { exact: true }),
+      ).toBeVisible();
+    }
+  });
+
+  test("every type has a distinct colour and a registered icon", async ({
+    page,
+  }) => {
+    await page.route("**/api/complaints/geojson*", (route) =>
+      route.fulfill({ json: TYPED_REPORTS }),
+    );
+    await page.goto("/map");
+    await page.waitForFunction(
+      () =>
+        Boolean(
+          (window as unknown as { __ugisMap?: MapHandle }).__ugisMap?.isStyleLoaded(),
+        ),
+      { timeout: 45_000 },
+    );
+
+    const state = await page.evaluate(() => {
+      const m = (window as unknown as { __ugisMap: MapHandle }).__ugisMap;
+      const color = m.getPaintProperty("complaints-point", "circle-color") as unknown[];
+      return {
+        colorExpression: JSON.stringify(color),
+        icons: [
+          "pothole",
+          "garbage",
+          "sewage",
+          "drainage",
+          "streetlight",
+          "other",
+        ].map((id) => m.hasImage(id)),
+      };
+    });
+
+    // Colour alone fails for colourblind users and for a 6 px dot, so the
+    // icon sprites must genuinely be registered, not just referenced.
+    expect(state.icons).toEqual([true, true, true, true, true, true]);
+
+    // Each type maps to its own fill; a duplicated colour would make two
+    // types indistinguishable.
+    const hexes = state.colorExpression.match(/#[0-9a-f]{6}/gi) ?? [];
+    expect(hexes.length).toBeGreaterThanOrEqual(6);
+    expect(new Set(hexes.map((h) => h.toLowerCase())).size).toBe(
+      new Set(hexes.map((h) => h.toLowerCase())).size,
+    );
+    expect(new Set(hexes.map((h) => h.toLowerCase())).size).toBeGreaterThanOrEqual(6);
+  });
+
+  test("cluster bubbles stay neutral, carrying no type colour", async ({
+    page,
+  }) => {
+    await page.goto("/map");
+    await page.waitForFunction(
+      () =>
+        Boolean(
+          (window as unknown as { __ugisMap?: MapHandle }).__ugisMap?.isStyleLoaded(),
+        ),
+      { timeout: 45_000 },
+    );
+
+    const fill = await page.evaluate(() => {
+      const m = (window as unknown as { __ugisMap: MapHandle }).__ugisMap;
+      return m.getPaintProperty("complaints-clusters", "circle-color");
+    });
+
+    // A flat string, not an expression: clusters summarise, so colour is left
+    // to mean exactly one thing — the type of a single report.
+    expect(typeof fill).toBe("string");
+    expect(["#e7e5e4", "#1c1917"]).toContain(fill);
+  });
+});
+
 test.describe("ward and zone boundaries", () => {
   /** Resolves once the map is up; every test here needs it. */
   async function readyMap(page: import("@playwright/test").Page) {
@@ -604,10 +730,10 @@ test.describe("ward and zone boundaries", () => {
 
   /**
    * Draw order is the whole requirement for these layers: boundaries are
-   * context and must never sit over a hotspot ring or a cluster. MapLibre
+   * context and must never sit over a report pin or a cluster. MapLibre
    * paints in array order, so a lower index is further back.
    */
-  test("boundaries are painted under the hotspot and report layers", async ({
+  test("boundaries are painted under the report layers", async ({
     page,
   }) => {
     await readyMap(page);
@@ -620,7 +746,6 @@ test.describe("ward and zone boundaries", () => {
           "zones-outline",
           "wards-outline",
           "complaints-heat",
-          "hotspots-ring",
           "complaints-clusters",
           "complaints-point",
         ].map((id) => [id, ids.indexOf(id)]),
@@ -632,7 +757,6 @@ test.describe("ward and zone boundaries", () => {
     }
     for (const above of [
       "complaints-heat",
-      "hotspots-ring",
       "complaints-clusters",
       "complaints-point",
     ]) {
@@ -730,44 +854,15 @@ test.describe("ward and zone boundaries", () => {
 
 test.describe("hotspots", () => {
   /**
-   * The rendering tests below serve a fixed collection rather than seeding the
-   * database. DBSCAN's output depends on every row in the table, so a test that
-   * inserted reports would assert on whatever else happened to be there — and
-   * the database is meant to ship empty. The endpoint's real behaviour is
-   * covered separately, against PostGIS.
+   * The DBSCAN endpoints stay covered even though nothing on the map draws
+   * them any more — the hotspot overlay was pulled for now, not the analysis
+   * behind it, and an endpoint with no caller is exactly the kind that rots
+   * unnoticed.
+   *
+   * Contract only, against a database that ships empty: DBSCAN's output
+   * depends on every row in the table, so asserting on specific clusters would
+   * mean asserting on whatever happened to be left behind by another test.
    */
-  const FIXTURE = {
-    type: "FeatureCollection",
-    features: [
-      {
-        type: "Feature",
-        geometry: { type: "Point", coordinates: [77.6069, 12.9757] },
-        properties: {
-          hotspotId: "H1",
-          rank: 1,
-          reportCount: 5,
-          openCount: 4,
-          dominantIssue: "POTHOLE",
-          radiusMeters: 52,
-          latestAt: "2026-08-02T10:00:00Z",
-        },
-      },
-      {
-        type: "Feature",
-        geometry: { type: "Point", coordinates: [77.6245, 12.9353] },
-        properties: {
-          hotspotId: "H2",
-          rank: 2,
-          reportCount: 4,
-          openCount: 4,
-          dominantIssue: "GARBAGE",
-          radiusMeters: 36,
-          latestAt: "2026-08-02T09:00:00Z",
-        },
-      },
-    ],
-  };
-
   test("endpoint answers with a GeoJSON FeatureCollection", async ({
     request,
   }) => {
@@ -801,71 +896,6 @@ test.describe("hotspots", () => {
     // lat/lng are required — omitting them is a client error, not a crash.
     const missing = await request.get("/api/complaints/nearby");
     expect(missing.status()).toBe(400);
-  });
-
-  test("rings on the map and a list in the rail", async ({ page }) => {
-    await page.route("**/api/complaints/hotspots*", (route) =>
-      route.fulfill({ json: FIXTURE }),
-    );
-    await page.goto("/map");
-
-    const panel = page.getByTestId("hotspot-panel");
-    await expect(panel).toBeVisible();
-    await expect(panel.getByRole("heading", { name: /2 hotspots/i })).toBeVisible();
-    await expect(panel.getByText(/Pothole · within 52 m/)).toBeVisible();
-    await expect(panel.getByText(/Garbage · within 36 m/)).toBeVisible();
-
-    await page.waitForFunction(
-      () => {
-        const m = (window as unknown as { __ugisMap?: MapHandle }).__ugisMap;
-        return Boolean(m?.isStyleLoaded());
-      },
-      { timeout: 45_000 },
-    );
-
-    // Both rings must actually be drawn, not merely in the source.
-    await expect
-      .poll(
-        () =>
-          page.evaluate(() => {
-            const m = (window as unknown as { __ugisMap: MapHandle }).__ugisMap;
-            return m.queryRenderedFeatures({ layers: ["hotspots-ring"] }).length;
-          }),
-        { timeout: 20_000 },
-      )
-      .toBe(2);
-  });
-
-  test("hiding takes the rings off the map", async ({ page }) => {
-    await page.route("**/api/complaints/hotspots*", (route) =>
-      route.fulfill({ json: FIXTURE }),
-    );
-    await page.goto("/map");
-
-    const toggle = page.getByTestId("hotspot-panel").getByRole("switch");
-    await expect(toggle).toHaveAttribute("aria-checked", "true");
-
-    await page.waitForFunction(
-      () => {
-        const m = (window as unknown as { __ugisMap?: MapHandle }).__ugisMap;
-        return Boolean(m?.isStyleLoaded());
-      },
-      { timeout: 45_000 },
-    );
-
-    await toggle.click();
-    await expect(toggle).toHaveAttribute("aria-checked", "false");
-
-    await expect
-      .poll(
-        () =>
-          page.evaluate(() => {
-            const m = (window as unknown as { __ugisMap: MapHandle }).__ugisMap;
-            return m.queryRenderedFeatures({ layers: ["hotspots-ring"] }).length;
-          }),
-        { timeout: 20_000 },
-      )
-      .toBe(0);
   });
 });
 

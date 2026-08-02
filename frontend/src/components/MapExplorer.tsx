@@ -7,8 +7,6 @@ import { ISSUE_LABELS, formatCoords, timeAgo } from "@/lib/format";
 import {
   EMPTY_BOUNDARIES,
   EMPTY_COLLECTION,
-  EMPTY_HOTSPOTS,
-  fetchHotspots,
   fetchMapFeatures,
   fetchWardBoundaries,
   fetchWardBounds,
@@ -16,10 +14,10 @@ import {
   type BoundaryCollection,
   type Bounds,
   type FeatureCollection,
-  type HotspotCollection,
 } from "@/lib/map";
 import { resolveTheme, useThemeChoice } from "@/lib/theme";
 import { useTick } from "@/lib/useTick";
+import { MapLegend } from "./MapLegend";
 import { MapView } from "./MapView";
 import { InboxIcon, PinIcon, SearchIcon } from "./icons";
 import { ButtonLink, Skeleton, StatusPill, cx, inputClass } from "./ui";
@@ -35,12 +33,6 @@ type Load =
  */
 export function MapExplorer() {
   const [load, setLoad] = useState<Load>({ kind: "loading" });
-  const [hotspots, setHotspots] = useState<HotspotCollection>(EMPTY_HOTSPOTS);
-  const [showHotspots, setShowHotspots] = useState(true);
-  const [focus, setFocus] = useState<{
-    center: [number, number];
-    token: number;
-  } | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [zones, setZones] = useState<BoundaryCollection>(EMPTY_BOUNDARIES);
@@ -65,21 +57,6 @@ export function MapExplorer() {
           message:
             err instanceof Error ? err.message : "Could not load map data",
         });
-      });
-    return () => controller.abort();
-  }, []);
-
-  /**
-   * Hotspots load separately from reports. They are a secondary overlay, so a
-   * failure here leaves the map fully usable rather than taking it down — an
-   * empty collection simply draws no rings.
-   */
-  useEffect(() => {
-    const controller = new AbortController();
-    fetchHotspots(controller.signal)
-      .then(setHotspots)
-      .catch(() => {
-        // Non-fatal by design; see above.
       });
     return () => controller.abort();
   }, []);
@@ -159,70 +136,6 @@ export function MapExplorer() {
           </div>
         </div>
 
-        {hotspots.features.length > 0 && (
-          <section
-            aria-label="Hotspots"
-            data-testid="hotspot-panel"
-            className="border-b border-border px-4 py-3"
-          >
-            <div className="flex items-center justify-between gap-3">
-              <h2 className="flex items-center gap-2 font-semibold tracking-tight">
-                <span
-                  className="size-2.5 shrink-0 rounded-full ring-2 ring-[#f59e0b]"
-                  aria-hidden
-                />
-                {hotspots.features.length}{" "}
-                {hotspots.features.length === 1 ? "hotspot" : "hotspots"}
-              </h2>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={showHotspots}
-                onClick={() => setShowHotspots((on) => !on)}
-                className="rounded-lg px-2 py-1 text-sm text-muted transition-colors hover:bg-surface-muted hover:text-foreground"
-              >
-                {showHotspots ? "Hide" : "Show"}
-              </button>
-            </div>
-
-            <p className="mt-1 text-xs leading-relaxed text-muted">
-              Places where reports cluster together, found by density in
-              PostGIS — not the same as the heat glow, which just shows where
-              pins are dense at this zoom.
-            </p>
-
-            <ul className="mt-2.5 space-y-1">
-              {hotspots.features.map((h) => (
-                <li key={h.properties.hotspotId}>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setFocus({
-                        center: h.geometry.coordinates,
-                        token: Date.now(),
-                      })
-                    }
-                    className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-sm transition-colors hover:bg-surface-muted"
-                  >
-                    <span className="font-semibold tabular-nums">
-                      {h.properties.reportCount}
-                    </span>
-                    <span className="min-w-0 flex-1 truncate text-muted">
-                      {ISSUE_LABELS[h.properties.dominantIssue]} · within{" "}
-                      {h.properties.radiusMeters} m
-                    </span>
-                    {h.properties.openCount > 0 && (
-                      <span className="shrink-0 text-xs text-muted">
-                        {h.properties.openCount} open
-                      </span>
-                    )}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
-
         <div className="flex items-baseline justify-between border-b border-border px-4 py-3">
           <h2 className="font-semibold tracking-tight">Reports</h2>
           <span className="text-sm text-muted">
@@ -297,13 +210,10 @@ export function MapExplorer() {
         ) : (
           <MapView
             data={data}
-            hotspots={hotspots}
-            showHotspots={showHotspots}
             zones={zones}
             wards={wards}
             initialBounds={initialBounds}
             onNeedWards={requestWards}
-            focus={focus}
             theme={theme}
             selectedId={selectedId}
             onSelect={setSelectedId}
@@ -323,6 +233,10 @@ export function MapExplorer() {
             </span>
           </div>
         )}
+
+        {/* Bottom-left: clear of the zoom and geolocate controls, which sit
+            bottom-right, and of the count pill top-left. */}
+        <MapLegend className="absolute bottom-4 left-4 z-10 w-44" />
       </div>
     </div>
   );
