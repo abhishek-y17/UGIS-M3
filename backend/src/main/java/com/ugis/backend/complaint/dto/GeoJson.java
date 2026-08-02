@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Map;
 
 import com.ugis.backend.complaint.Complaint;
+import com.ugis.backend.complaint.ComplaintRepository;
 
 /**
  * Minimal GeoJSON types for the map.
@@ -25,6 +26,14 @@ public final class GeoJson {
 			return new FeatureCollection(
 					"FeatureCollection",
 					complaints.stream().map(Feature::from).toList());
+		}
+
+		public static FeatureCollection ofHotspots(List<ComplaintRepository.HotspotRow> rows) {
+			List<Feature> features = new java.util.ArrayList<>(rows.size());
+			for (int i = 0; i < rows.size(); i++) {
+				features.add(Feature.fromHotspot(i, rows.get(i)));
+			}
+			return new FeatureCollection("FeatureCollection", features);
 		}
 	}
 
@@ -48,6 +57,32 @@ public final class GeoJson {
 			properties.put(
 					"thumbnailUrl",
 					c.getPhotos().isEmpty() ? null : c.getPhotos().get(0).getPhotoUrl());
+
+			return new Feature("Feature", geometry, properties);
+		}
+
+		/**
+		 * 2.4.3 — a hotspot as a point at the centre of its enclosing circle.
+		 *
+		 * <p>Point rather than the buffered polygon on purpose: a real hotspot is
+		 * tens of metres across, which is well under a pixel at city zoom, so a
+		 * true-to-scale ring would be invisible exactly when someone is looking
+		 * for it. The map draws a legible ring instead and {@code radiusMeters}
+		 * carries the real extent for anyone who wants the number.
+		 */
+		static Feature fromHotspot(int index, ComplaintRepository.HotspotRow row) {
+			Geometry geometry = new Geometry("Point", List.of(row.getLng(), row.getLat()));
+
+			Map<String, Object> properties = new java.util.HashMap<>();
+			// Rank, not a database key: DBSCAN's cluster index is assigned per
+			// query run and means nothing between calls.
+			properties.put("hotspotId", "H" + (index + 1));
+			properties.put("rank", index + 1);
+			properties.put("reportCount", row.getReportCount());
+			properties.put("openCount", row.getOpenCount());
+			properties.put("dominantIssue", row.getDominantIssue());
+			properties.put("radiusMeters", Math.round(row.getRadiusMeters()));
+			properties.put("latestAt", row.getLatestAt().toString());
 
 			return new Feature("Feature", geometry, properties);
 		}

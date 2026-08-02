@@ -16,9 +16,11 @@ import { ISSUE_LABELS, STATUS_LABELS } from "@/lib/format";
 import {
   BANGALORE,
   BASEMAPS,
+  HOTSPOT_SOURCE_ID,
   LAYERS,
   SOURCE_ID,
   type FeatureCollection,
+  type HotspotCollection,
   type MapFeatureProperties,
 } from "@/lib/map";
 
@@ -29,11 +31,18 @@ import {
  */
 export function MapView({
   data,
+  hotspots,
+  showHotspots,
+  focus,
   theme,
   selectedId,
   onSelect,
 }: {
   data: FeatureCollection;
+  hotspots: HotspotCollection;
+  showHotspots: boolean;
+  /** Coordinates to fly to, with a token so repeat clicks re-trigger. */
+  focus: { center: [number, number]; token: number } | null;
   theme: "light" | "dark";
   selectedId: string | null;
   onSelect: (trackingId: string | null) => void;
@@ -44,11 +53,15 @@ export function MapView({
   // Long-lived MapLibre listeners read through refs so they never need
   // re-registering when props change. Updated in an effect, not during render.
   const dataRef = useRef(data);
+  const hotspotsRef = useRef(hotspots);
+  const showHotspotsRef = useRef(showHotspots);
   const selectedIdRef = useRef(selectedId);
   const onSelectRef = useRef(onSelect);
 
   useEffect(() => {
     dataRef.current = data;
+    hotspotsRef.current = hotspots;
+    showHotspotsRef.current = showHotspots;
     selectedIdRef.current = selectedId;
     onSelectRef.current = onSelect;
   });
@@ -156,6 +169,47 @@ export function MapView({
               0.7, "rgba(239,68,68,0.78)",
               1, "rgba(190,18,60,0.9)",
             ],
+          },
+        });
+
+        /**
+         * 2.4.3 — DBSCAN hotspots.
+         *
+         * Added before the cluster layers so a cluster bubble is drawn *inside*
+         * its ring: the ring says "this is a computed hotspot", the bubble in
+         * the middle already says how many. Stroke only, and wider than any
+         * cluster bubble, so the two never read as the same thing.
+         *
+         * The ring is sized in pixels rather than to `radiusMeters`, because a
+         * real hotspot is tens of metres across — true to scale it would be
+         * under a pixel at city zoom, invisible exactly when it is being
+         * looked for. The metre figure is shown in the rail instead.
+         */
+        map.addSource(HOTSPOT_SOURCE_ID, {
+          type: "geojson",
+          data: hotspotsRef.current,
+        });
+
+        map.addLayer({
+          id: LAYERS.hotspotRing,
+          type: "circle",
+          source: HOTSPOT_SOURCE_ID,
+          layout: {
+            visibility: showHotspotsRef.current ? "visible" : "none",
+          },
+          paint: {
+            "circle-color": "rgba(0,0,0,0)",
+            "circle-radius": [
+              "step",
+              ["get", "reportCount"],
+              26, 10,
+              34, 30,
+              44, 75,
+              54,
+            ],
+            "circle-stroke-width": 2.5,
+            "circle-stroke-color": "#f59e0b",
+            "circle-stroke-opacity": 0.9,
           },
         });
 
@@ -307,6 +361,30 @@ export function MapView({
       | undefined;
     source?.setData(data);
   }, [data]);
+
+  useEffect(() => {
+    const source = mapRef.current?.getSource(HOTSPOT_SOURCE_ID) as
+      | GeoJSONSource
+      | undefined;
+    source?.setData(hotspots);
+  }, [hotspots]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map?.getLayer(LAYERS.hotspotRing)) return;
+    map.setLayoutProperty(
+      LAYERS.hotspotRing,
+      "visibility",
+      showHotspots ? "visible" : "none",
+    );
+  }, [showHotspots]);
+
+  // Keyed on the token, not the coordinates, so choosing the same hotspot
+  // twice flies there again instead of doing nothing.
+  useEffect(() => {
+    if (!focus) return;
+    mapRef.current?.easeTo({ center: focus.center, zoom: 16, duration: 800 });
+  }, [focus?.token, focus]);
 
   // Enlarge the selected point and bring it into view.
   useEffect(() => {

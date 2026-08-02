@@ -38,6 +38,16 @@ public class ComplaintController {
 	 */
 	private static final int MAX_MAP_FEATURES = 5000;
 
+	/**
+	 * Radius bounds for the spatial queries. The floor keeps a zero or negative
+	 * radius out of PostGIS; the ceiling stops one request asking for a cluster
+	 * search across the whole state.
+	 */
+	private static final double MIN_RADIUS_METERS = 10;
+	private static final double MAX_RADIUS_METERS = 5000;
+
+	private static final int MAX_HOTSPOTS = 500;
+
 	private final ComplaintService service;
 
 	public ComplaintController(ComplaintService service) {
@@ -96,6 +106,48 @@ public class ComplaintController {
 		}
 
 		return service.mapFeatures(bounds, Math.clamp(limit, 1, MAX_MAP_FEATURES));
+	}
+
+	/**
+	 * 2.4.2 — hotspots: places where reports actually pile up, found with
+	 * DBSCAN rather than drawn by eye.
+	 *
+	 * <p>{@code radiusMeters} is how close two reports must be to count as
+	 * neighbours, and {@code minReports} is the smallest group worth calling a
+	 * hotspot. Both are query parameters because the honest answer to "what is a
+	 * hotspot" depends on the street: 150 m and 3 reports suit a city road.
+	 */
+	@GetMapping("/hotspots")
+	public GeoJson.FeatureCollection hotspots(
+			@RequestParam(defaultValue = "150") double radiusMeters,
+			@RequestParam(defaultValue = "3") int minReports,
+			@RequestParam(defaultValue = "200") int limit) {
+
+		return service.hotspots(
+				Math.clamp(radiusMeters, MIN_RADIUS_METERS, MAX_RADIUS_METERS),
+				// Two reports in the same place is a coincidence, not a pattern.
+				Math.clamp(minReports, 2, 100),
+				Math.clamp(limit, 1, MAX_HOTSPOTS));
+	}
+
+	/**
+	 * 2.4.1 — reports within a radius of a point, nearest first.
+	 *
+	 * <p>Used by the map to list what a hotspot is actually made of. Distance is
+	 * measured on the spheroid, so the radius is real metres rather than degrees
+	 * that would mean different things north and east.
+	 */
+	@GetMapping("/nearby")
+	public GeoJson.FeatureCollection nearby(
+			@RequestParam double lat,
+			@RequestParam double lng,
+			@RequestParam(defaultValue = "250") double radiusMeters,
+			@RequestParam(defaultValue = "50") int limit) {
+
+		return service.nearby(
+				lng, lat,
+				Math.clamp(radiusMeters, MIN_RADIUS_METERS, MAX_RADIUS_METERS),
+				Math.clamp(limit, 1, MAX_PAGE_SIZE));
 	}
 
 	/** Counts for the map's floating stat pill. */

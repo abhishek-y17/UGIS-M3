@@ -113,6 +113,29 @@ public class ComplaintService {
 		return GeoJson.FeatureCollection.of(found);
 	}
 
+	/**
+	 * 2.4.2/2.4.3 — hotspots as GeoJSON, ready for the map.
+	 *
+	 * <p>Deliberately not restricted to a viewport. DBSCAN is sensitive to which
+	 * points it can see, so clustering only what is on screen would make a
+	 * hotspot appear, split, or vanish as the user pans — the same reports would
+	 * yield different answers depending on where the window happened to fall.
+	 * Hotspots are a property of the data, so they are computed over all of it.
+	 */
+	@Transactional(readOnly = true)
+	public GeoJson.FeatureCollection hotspots(double epsMeters, int minPoints, int limit) {
+		return GeoJson.FeatureCollection.ofHotspots(
+				complaints.findHotspots(epsMeters, minPoints, limit));
+	}
+
+	/** 2.4.1 — reports within a radius of a point, nearest first. */
+	@Transactional(readOnly = true)
+	public GeoJson.FeatureCollection nearby(
+			double lng, double lat, double radiusMeters, int limit) {
+		return GeoJson.FeatureCollection.of(
+				complaints.findNear(lng, lat, radiusMeters, PageRequest.of(0, limit)));
+	}
+
 	@Transactional(readOnly = true)
 	public Map<String, Long> statusCounts() {
 		Map<String, Long> counts = new LinkedHashMap<>();

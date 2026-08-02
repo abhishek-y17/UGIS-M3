@@ -17,6 +17,27 @@ const GEO_OPTIONS: PositionOptions = {
   maximumAge: 30_000,
 };
 
+/**
+ * Browsers refuse geolocation outside a secure context and report it as
+ * PERMISSION_DENIED — the same code as a user saying no.
+ *
+ * Telling someone to "enable it in your browser settings" in that case sends
+ * them somewhere that cannot help: nothing is denied and no setting exists.
+ * `localhost` is treated as secure, so this only ever fires when the app is
+ * reached over plain HTTP by IP or hostname — typically from a phone on the
+ * same Wi-Fi, which is exactly when the report flow matters most.
+ *
+ * Returns null when the origin is fine, so the caller keeps its normal message.
+ */
+function insecureOriginMessage(): string | null {
+  if (typeof window === "undefined" || window.isSecureContext) return null;
+  return (
+    `Your browser only shares location over a secure connection, and this page ` +
+    `is on ${window.location.protocol}//${window.location.host}. Open it over ` +
+    `HTTPS, or use localhost on the computer running the server.`
+  );
+}
+
 function withinRegion({ latitude, longitude }: Coords) {
   return (
     latitude >= BOUNDS.minLat &&
@@ -79,7 +100,8 @@ export function LocationPicker({
     (err: GeolocationPositionError) => {
       const message =
         err.code === err.PERMISSION_DENIED
-          ? "Location permission was denied. Enable it in your browser settings to continue."
+          ? insecureOriginMessage() ??
+            "Location permission was denied. Enable it in your browser settings to continue."
           : err.code === err.TIMEOUT
             ? "Finding your location took too long. Try again."
             : "Your location couldn't be determined.";

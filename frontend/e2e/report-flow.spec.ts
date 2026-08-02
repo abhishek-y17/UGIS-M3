@@ -243,6 +243,54 @@ test.describe("geolocation denied", () => {
   });
 });
 
+test.describe("insecure origin", () => {
+  /**
+   * Opening the app by LAN IP over plain HTTP — the normal way to try it on a
+   * phone — is not a secure context, so the browser refuses geolocation and
+   * reports it as PERMISSION_DENIED, the same code as a user saying no.
+   *
+   * Telling that person to change a browser setting sends them somewhere that
+   * cannot help. The origin has to be named instead.
+   */
+  test("explains that location needs a secure connection", async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(window, "isSecureContext", {
+        configurable: true,
+        value: false,
+      });
+      Object.defineProperty(navigator, "geolocation", {
+        configurable: true,
+        value: {
+          getCurrentPosition: (
+            _ok: PositionCallback,
+            err?: PositionErrorCallback | null,
+          ) =>
+            setTimeout(
+              () =>
+                err?.({
+                  code: 1,
+                  PERMISSION_DENIED: 1,
+                  POSITION_UNAVAILABLE: 2,
+                  TIMEOUT: 3,
+                  message: "Only secure origins are allowed",
+                } as GeolocationPositionError),
+              10,
+            ),
+          watchPosition: () => 0,
+          clearWatch: () => {},
+        },
+      });
+    });
+
+    await page.goto("/report");
+
+    await expect(page.getByText(/secure connection/i)).toBeVisible();
+    // The misleading advice must not be what we show here.
+    await expect(page.getByText(/enable it in your browser settings/i)).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+  });
+});
+
 test.describe("API contract", () => {
   /**
    * Hits the app's own origin, not the backend directly. That's the path a
@@ -497,6 +545,147 @@ test.describe("map", () => {
     await page.goto("/");
     await page.getByRole("link", { name: "Map", exact: true }).click();
     await expect(page).toHaveURL(/\/map$/);
+  });
+});
+
+test.describe("hotspots", () => {
+  /**
+   * The rendering tests below serve a fixed collection rather than seeding the
+   * database. DBSCAN's output depends on every row in the table, so a test that
+   * inserted reports would assert on whatever else happened to be there — and
+   * the database is meant to ship empty. The endpoint's real behaviour is
+   * covered separately, against PostGIS.
+   */
+  const FIXTURE = {
+    type: "FeatureCollection",
+    features: [
+      {
+        type: "Feature",
+        geometry: { type: "Point", coordinates: [77.6069, 12.9757] },
+        properties: {
+          hotspotId: "H1",
+          rank: 1,
+          reportCount: 5,
+          openCount: 4,
+          dominantIssue: "POTHOLE",
+          radiusMeters: 52,
+          latestAt: "2026-08-02T10:00:00Z",
+        },
+      },
+      {
+        type: "Feature",
+        geometry: { type: "Point", coordinates: [77.6245, 12.9353] },
+        properties: {
+          hotspotId: "H2",
+          rank: 2,
+          reportCount: 4,
+          openCount: 4,
+          dominantIssue: "GARBAGE",
+          radiusMeters: 36,
+          latestAt: "2026-08-02T09:00:00Z",
+        },
+      },
+    ],
+  };
+
+  test("endpoint answers with a GeoJSON FeatureCollection", async ({
+    request,
+  }) => {
+    const res = await request.get("/api/complaints/hotspots");
+    expect(res.status()).toBe(200);
+
+    const body = await res.json();
+    expect(body.type).toBe("FeatureCollection");
+    expect(Array.isArray(body.features)).toBe(true);
+
+    // Out-of-range parameters are clamped, never a 500.
+    for (const query of [
+      "?radiusMeters=0",
+      "?radiusMeters=999999",
+      "?minReports=1",
+      "?minReports=-4",
+      "?limit=99999",
+    ]) {
+      const clamped = await request.get(`/api/complaints/hotspots${query}`);
+      expect(clamped.status(), `hotspots${query}`).toBe(200);
+    }
+  });
+
+  test("nearby endpoint measures a real radius", async ({ request }) => {
+    const res = await request.get(
+      "/api/complaints/nearby?lat=12.9756&lng=77.6068&radiusMeters=250",
+    );
+    expect(res.status()).toBe(200);
+    expect((await res.json()).type).toBe("FeatureCollection");
+
+    // lat/lng are required — omitting them is a client error, not a crash.
+    const missing = await request.get("/api/complaints/nearby");
+    expect(missing.status()).toBe(400);
+  });
+
+  test("rings on the map and a list in the rail", async ({ page }) => {
+    await page.route("**/api/complaints/hotspots*", (route) =>
+      route.fulfill({ json: FIXTURE }),
+    );
+    await page.goto("/map");
+
+    const panel = page.getByTestId("hotspot-panel");
+    await expect(panel).toBeVisible();
+    await expect(panel.getByRole("heading", { name: /2 hotspots/i })).toBeVisible();
+    await expect(panel.getByText(/Pothole · within 52 m/)).toBeVisible();
+    await expect(panel.getByText(/Garbage · within 36 m/)).toBeVisible();
+
+    await page.waitForFunction(
+      () => {
+        const m = (window as unknown as { __ugisMap?: MapHandle }).__ugisMap;
+        return Boolean(m?.isStyleLoaded());
+      },
+      { timeout: 45_000 },
+    );
+
+    // Both rings must actually be drawn, not merely in the source.
+    await expect
+      .poll(
+        () =>
+          page.evaluate(() => {
+            const m = (window as unknown as { __ugisMap: MapHandle }).__ugisMap;
+            return m.queryRenderedFeatures({ layers: ["hotspots-ring"] }).length;
+          }),
+        { timeout: 20_000 },
+      )
+      .toBe(2);
+  });
+
+  test("hiding takes the rings off the map", async ({ page }) => {
+    await page.route("**/api/complaints/hotspots*", (route) =>
+      route.fulfill({ json: FIXTURE }),
+    );
+    await page.goto("/map");
+
+    const toggle = page.getByTestId("hotspot-panel").getByRole("switch");
+    await expect(toggle).toHaveAttribute("aria-checked", "true");
+
+    await page.waitForFunction(
+      () => {
+        const m = (window as unknown as { __ugisMap?: MapHandle }).__ugisMap;
+        return Boolean(m?.isStyleLoaded());
+      },
+      { timeout: 45_000 },
+    );
+
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-checked", "false");
+
+    await expect
+      .poll(
+        () =>
+          page.evaluate(() => {
+            const m = (window as unknown as { __ugisMap: MapHandle }).__ugisMap;
+            return m.queryRenderedFeatures({ layers: ["hotspots-ring"] }).length;
+          }),
+        { timeout: 20_000 },
+      )
+      .toBe(0);
   });
 });
 

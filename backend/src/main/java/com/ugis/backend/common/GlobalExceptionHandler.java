@@ -9,8 +9,10 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
@@ -69,6 +71,29 @@ public class GlobalExceptionHandler {
 	@ExceptionHandler(NoResourceFoundException.class)
 	public ResponseEntity<Map<String, Object>> handleNoResource(NoResourceFoundException ex) {
 		return build(HttpStatus.NOT_FOUND, "Not found", null);
+	}
+
+	/**
+	 * A required query parameter was left out, or one could not be parsed —
+	 * {@code ?lat=} missing, {@code ?radiusMeters=abc}.
+	 *
+	 * Both are the caller's mistake, so both are 400. Without this the catch-all
+	 * below would report a malformed request as a server fault, which sends
+	 * anyone debugging it looking in the wrong place. The offending parameter is
+	 * named in {@code fieldErrors} so the message is actionable.
+	 */
+	@ExceptionHandler({
+			MissingServletRequestParameterException.class,
+			MethodArgumentTypeMismatchException.class
+	})
+	public ResponseEntity<Map<String, Object>> handleBadParameter(Exception ex) {
+		Map<String, String> fieldErrors = new TreeMap<>();
+		if (ex instanceof MissingServletRequestParameterException missing) {
+			fieldErrors.put(missing.getParameterName(), "This parameter is required");
+		} else if (ex instanceof MethodArgumentTypeMismatchException mismatch) {
+			fieldErrors.put(mismatch.getName(), "This value could not be read");
+		}
+		return build(HttpStatus.BAD_REQUEST, "Some parameters need attention", fieldErrors);
 	}
 
 	@ExceptionHandler(Exception.class)

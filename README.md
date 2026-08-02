@@ -66,6 +66,25 @@ npm run test:e2e
 Drives a real Chromium browser against both services on desktop and mobile
 viewports. Passing means the full stack is wired correctly.
 
+## Opening the app from another device
+
+`next dev` blocks cross-origin requests to its own dev resources, and
+"cross-origin" means any host other than the one it started on. Reaching the app
+at `http://192.168.x.x:3000` without allowing that host gets you the HTML but a
+blocked HMR endpoint — the page stays **server-rendered and never hydrates**,
+which looks like a styling bug rather than a broken one. `next.config.ts` reads
+this machine's LAN addresses from its network interfaces and passes them to
+`allowedDevOrigins`, so it keeps working when you change network. Set
+`DEV_ORIGINS` for anything it can't see, such as a tunnel hostname.
+
+**Location will still not work over plain HTTP by IP.** Browsers only expose
+geolocation in a secure context, and `localhost` is the sole HTTP exception —
+so a phone on the same Wi-Fi gets a refusal, reported as `PERMISSION_DENIED`
+even though nothing was denied. The app detects this and names the origin
+instead of blaming your settings. For a phone that can actually file a report,
+run `npm run dev:https` (needs an elevated terminal the first time, so `mkcert`
+can install its local CA).
+
 ## How the frontend reaches the API
 
 The browser never calls `:8080` directly. `next.config.ts` rewrites `/api/*`
@@ -99,7 +118,15 @@ Base URL `http://localhost:8080` when calling the backend directly.
 | `GET` | `/api/complaints` | list reports, paged, newest first |
 | `POST` | `/api/complaints/{trackingId}/photo` | attach a photo (multipart `file`) |
 | `GET` | `/api/complaints/geojson` | map data as GeoJSON, optional bbox |
+| `GET` | `/api/complaints/hotspots` | DBSCAN hotspots as GeoJSON |
+| `GET` | `/api/complaints/nearby` | reports within a radius of a point |
 | `GET` | `/api/complaints/stats` | counts by status |
+
+`hotspots` takes `radiusMeters` (default 150 — how close two reports must be to
+count as neighbours) and `minReports` (default 3 — the smallest group worth the
+name). `nearby` requires `lat` and `lng` and takes `radiusMeters` (default 250).
+Out-of-range values are clamped rather than rejected; missing or unparseable
+ones return 400 naming the parameter.
 
 Create a report:
 
@@ -175,7 +202,7 @@ cd frontend
 npm run test:e2e
 ```
 
-39 Playwright tests across Desktop Chrome and a Pixel 7 viewport (78 runs),
+44 Playwright tests across Desktop Chrome and a Pixel 7 viewport (88 runs),
 covering the full report → track loop with mocked geolocation, validation,
 routing, 404 handling, back navigation, theme switching, the photo picker, the
 map, and the PWA manifest — plus overflow checks at 390 / 820 / 1440 / 1920 px
@@ -192,14 +219,21 @@ serving tiles with HTTP 200 — a pixel check would pass a blank map.
 
 ## Status
 
-Roadmap **Phase 0, Phase 1, and Phase 2.1–2.2 are complete**: schema, REST API,
-photo upload, the report → track UI, and the live map with clustering and a
-hotspot heatmap. Installable as a PWA.
+Roadmap **Phase 0, Phase 1, and Phase 2.1–2.2 and 2.4 are complete**: schema,
+REST API, photo upload, the report → track UI, the live map with clustering and
+a heatmap, and DBSCAN hotspot detection. Installable as a PWA.
+
+**Heatmap and hotspots are not the same thing**, and the map keeps them apart.
+The heatmap is a rendering of density that changes as you zoom. A hotspot is
+computed in PostGIS with `ST_ClusterDBSCAN`, has a member count and a real
+extent in metres, and is the same whatever the map is doing — drawn as an amber
+ring around the cluster it describes, so a cluster with no ring is just pins
+that happen to be near each other.
 
 Not built yet: ward boundaries and `ST_Contains` auto-routing (2.3, needs GBA
-ward GeoJSON sourced externally), `ST_ClusterDBSCAN` hotspot detection (2.4),
-service worker / offline caching, reverse geocoding for the address field, and
-any way to advance a report past `REPORTED` (needs the admin side, Phase 7).
+ward GeoJSON sourced externally), service worker / offline caching, reverse
+geocoding for the address field, and any way to advance a report past
+`REPORTED` (needs the admin side, Phase 7).
 
 The database ships **empty** — there is no seed data, by design. The first
 report you submit is the first row.
