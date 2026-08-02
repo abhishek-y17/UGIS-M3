@@ -94,6 +94,31 @@ is what lets the app work from a phone on the same Wi-Fi — an absolute
 the critical path. `INTERNAL_API_URL` is the server-to-server address;
 `NEXT_PUBLIC_API_BASE_URL` stays blank unless the API is on another domain.
 
+## Navigation
+
+Two visual languages, deliberately kept apart:
+
+- **Filled orange** means *primary action*. Report is what the app exists for,
+  so it is a filled button at every size, on every route.
+- **An orange bar** means *you are here* — underlined beneath the desktop nav
+  item, above the tab on the mobile bar.
+
+Sharing one colour for both would make "the Report button is orange" and "the
+current page is orange" indistinguishable, so the marker is a different
+*shape* rather than a different hue. On `/report`, Report carries the bar as
+well as its fill: still obviously the CTA, and now also obviously current.
+
+The active item is derived from `usePathname()`, so it updates on client-side
+navigation without a reload, and a detail route lights up its section —
+`/track/BLR-XXXXXX` marks Track.
+
+**On mobile the routes move to a bottom tab bar**, and the top bar keeps only
+the logo, theme toggle, and profile. Squeezing three route links plus two
+icon buttons across ~380 px means shrinking tap targets, which is the one
+thing worth avoiding here: these are the app's main routes and they get used
+one-handed, outdoors, often in a hurry. Every tab is 56 px tall and roughly a
+third of the screen wide.
+
 ## Theme
 
 Light and dark are defined once each via the CSS `light-dark()` function and

@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import Link from "next/link";
 
+import { BottomNav, TopNav } from "@/components/SiteNav";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { UserIcon } from "@/components/icons";
 import { iconButtonClass } from "@/components/ui";
@@ -52,7 +53,14 @@ export default function RootLayout({
       // treat that as a hydration mismatch.
       suppressHydrationWarning
     >
-      <body className="flex min-h-full flex-col bg-background text-foreground">
+      <body
+        className={
+          "flex min-h-full flex-col bg-background text-foreground " +
+          // Clears the fixed mobile tab bar so the footer and the last of the
+          // page content are never trapped underneath it.
+          "pb-[calc(3.5rem+env(safe-area-inset-bottom))] sm:pb-0"
+        }
+      >
         {/*
           Runs before the rest of the body paints, so a user who chose Light
           never sees a flash of dark (or the reverse). Must stay inline and
@@ -60,7 +68,10 @@ export default function RootLayout({
         */}
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
         <header className="sticky top-0 z-30 border-b border-border bg-background/80 backdrop-blur-md">
-          <nav className="container-page flex h-14 items-center justify-between sm:h-16">
+          <nav
+            aria-label="Site"
+            className="container-page flex h-14 items-center justify-between sm:h-16"
+          >
             <Link
               href="/"
               className="flex items-center gap-2.5 font-semibold tracking-tight transition-opacity hover:opacity-80"
@@ -73,25 +84,8 @@ export default function RootLayout({
               </span>
               <span className="sm:text-lg">UGIS</span>
             </Link>
-            <div className="flex items-center gap-0.5 sm:gap-1.5">
-              <Link
-                href="/map"
-                className="rounded-lg px-2 py-2 text-sm text-muted transition-colors hover:bg-surface-muted hover:text-foreground sm:px-3 sm:text-[0.95rem]"
-              >
-                Map
-              </Link>
-              <Link
-                href="/track"
-                className="rounded-lg px-2 py-2 text-sm text-muted transition-colors hover:bg-surface-muted hover:text-foreground sm:px-3 sm:text-[0.95rem]"
-              >
-                Track
-              </Link>
-              <Link
-                href="/report"
-                className="rounded-lg bg-primary px-3 py-2 text-sm font-medium text-primary-contrast transition-colors hover:bg-primary-hover sm:px-4 sm:text-[0.95rem]"
-              >
-                Report
-              </Link>
+            <div className="flex items-center gap-1 sm:gap-1.5">
+              <TopNav />
 
               {/* Separates navigation from the account-level controls. */}
               <span
@@ -122,6 +116,8 @@ export default function RootLayout({
             </p>
           </div>
         </footer>
+
+        <BottomNav />
       </body>
     </html>
   );

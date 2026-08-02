@@ -85,6 +85,108 @@ test.describe("navigation and static routes", () => {
     ).toBeVisible();
   });
 
+  test("the current route is marked, and the marker follows navigation", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+
+    for (const [path, label] of [
+      ["/map", "Map"],
+      ["/track", "Track"],
+      ["/report", "Report"],
+    ]) {
+      await page.goto(path);
+      const current = page.locator("header [aria-current='page']");
+      await expect(current).toHaveCount(1);
+      await expect(current).toHaveText(label);
+    }
+
+    // A detail page still belongs to its section.
+    await page.goto("/track/BLR-ZZZZZZ");
+    await expect(page.locator("header [aria-current='page']")).toHaveText(
+      "Track",
+    );
+
+    // Client-side navigation, not a reload — the marker is driven by the
+    // route, so it has to keep up without one.
+    await page.goto("/map");
+    await page.locator("header").getByRole("link", { name: "Track", exact: true }).click();
+    await expect(page).toHaveURL(/\/track$/);
+    await expect(page.locator("header [aria-current='page']")).toHaveText(
+      "Track",
+    );
+  });
+
+  test("Report stays a filled CTA, distinct from the active marker", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+
+    const fillOf = async () =>
+      page
+        .locator("header")
+        .getByRole("link", { name: "Report", exact: true })
+        .evaluate((el) => getComputedStyle(el).backgroundColor);
+
+    // Filled on a page it is not current for...
+    await page.goto("/map");
+    const away = await fillOf();
+    // ...and still filled on its own page.
+    await page.goto("/report");
+    expect(await fillOf()).toBe(away);
+    expect(away).not.toBe("rgba(0, 0, 0, 0)");
+
+    /*
+     * The whole point of the disambiguation: "filled orange" means primary
+     * action and must not be readable as "current page". Being current is
+     * carried by a separate marker element, so Report on /report has both and
+     * Report elsewhere has only the fill.
+     */
+    const marker = page.locator("header [aria-current='page'] span[aria-hidden]");
+    await expect(marker).toHaveCount(1);
+    await page.goto("/map");
+    await expect(
+      page
+        .locator("header")
+        .getByRole("link", { name: "Report", exact: true })
+        .locator("span[aria-hidden]"),
+    ).toHaveCount(0);
+  });
+
+  test("mobile gets a bottom tab bar with real tap targets", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 380, height: 780 });
+    await page.goto("/track");
+
+    const bar = page.getByRole("navigation", { name: "Main" });
+    await expect(bar).toBeVisible();
+
+    // Shrinking the top row to fit was the thing to avoid; every tab has to
+    // stay comfortably past the 44 px minimum.
+    const tabs = bar.getByRole("link");
+    await expect(tabs).toHaveCount(3);
+    for (const box of await tabs.all()) {
+      const size = await box.boundingBox();
+      expect(size!.height).toBeGreaterThanOrEqual(44);
+      expect(size!.width).toBeGreaterThanOrEqual(44);
+    }
+
+    // The top bar keeps identity and account controls only.
+    await expect(
+      page.locator("header").getByRole("link", { name: "Map", exact: true }),
+    ).toBeHidden();
+    await expect(page.getByTestId("theme-toggle")).toBeVisible();
+    await expect(
+      page.locator("header").getByRole("link", { name: "Profile" }),
+    ).toBeVisible();
+
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(1);
+  });
+
   test("unknown route renders the 404 page", async ({ page }) => {
     const res = await page.goto("/this-route-does-not-exist");
     expect(res?.status()).toBe(404);
@@ -957,11 +1059,13 @@ test.describe("responsive layout", () => {
   test("header fits a small phone without wrapping or overflowing", async ({
     page,
   }) => {
-    // Three nav items plus the theme and profile controls is a lot for 360px.
+    // Route links moved to the bottom bar on mobile, so this is now the
+    // logo plus the theme and profile controls — still the row most likely to
+    // wrap first on a narrow phone.
     await page.setViewportSize({ width: 360, height: 640 });
     await page.goto("/");
 
-    const nav = page.getByRole("navigation");
+    const nav = page.getByRole("navigation", { name: "Site" });
     const box = await nav.boundingBox();
     expect(box!.height).toBeLessThanOrEqual(56);
 
