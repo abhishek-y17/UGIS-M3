@@ -23,8 +23,12 @@ import com.ugis.backend.complaint.dto.CreateComplaintRequest;
 import com.ugis.backend.complaint.dto.GeoJson;
 import com.ugis.backend.user.User;
 import com.ugis.backend.user.UserRepository;
+import com.ugis.backend.ward.WardRepository;
+
+import lombok.extern.slf4j.Slf4j;
 
 @Service
+@Slf4j
 public class ComplaintService {
 
 	/** 4326 = WGS-84, the lat/lng system GPS and web maps use. */
@@ -32,15 +36,17 @@ public class ComplaintService {
 
 	private final ComplaintRepository complaints;
 	private final UserRepository users;
+	private final WardRepository wards;
 	private final TrackingIdGenerator trackingIds;
 	private final PhotoStorage photoStorage;
 	private final GeometryFactory geometryFactory =
 			new GeometryFactory(new PrecisionModel(), SRID_WGS84);
 
 	public ComplaintService(ComplaintRepository complaints, UserRepository users,
-			TrackingIdGenerator trackingIds, PhotoStorage photoStorage) {
+			WardRepository wards, TrackingIdGenerator trackingIds, PhotoStorage photoStorage) {
 		this.complaints = complaints;
 		this.users = users;
+		this.wards = wards;
 		this.trackingIds = trackingIds;
 		this.photoStorage = photoStorage;
 	}
@@ -70,8 +76,34 @@ public class ComplaintService {
 		complaint.setLocation(point(request.longitude(), request.latitude()));
 		complaint.setAddressText(blankToNull(request.addressText()));
 		complaint.setUser(resolveReporter(request));
+		assignWard(complaint, request.longitude(), request.latitude());
 
 		return ComplaintResponse.from(complaints.save(complaint));
+	}
+
+	/**
+	 * 2.3.4 — tag the report with the ward containing it.
+	 *
+	 * <p>Never fails the submission. A point outside every ward is a legitimate
+	 * outcome — the GBA area has edges, and someone standing just beyond one
+	 * still deserves to have their report accepted — so it is recorded as
+	 * OUTSIDE rather than rejected. A lookup that errors (boundaries not loaded,
+	 * for instance) leaves the report PENDING so it can be resolved later,
+	 * because losing a citizen's report over a routing detail is the worse
+	 * failure by a wide margin.
+	 */
+	private void assignWard(Complaint complaint, double longitude, double latitude) {
+		try {
+			wards.findIdContaining(longitude, latitude).ifPresentOrElse(
+					wardId -> {
+						complaint.setWardId(wardId);
+						complaint.setWardMatch(WardMatch.MATCHED);
+					},
+					() -> complaint.setWardMatch(WardMatch.OUTSIDE));
+		} catch (RuntimeException ex) {
+			log.warn("Ward lookup failed for {},{} — leaving PENDING", latitude, longitude, ex);
+			complaint.setWardMatch(WardMatch.PENDING);
+		}
 	}
 
 	@Transactional(readOnly = true)

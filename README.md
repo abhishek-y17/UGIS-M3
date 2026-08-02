@@ -169,6 +169,46 @@ being written. **This is development-only** — it doesn't survive a container
 rebuild and won't work across replicas. Cloudflare R2 becomes a second
 implementation of that interface; no calling code changes.
 
+## Ward boundaries
+
+369 Greater Bengaluru Authority wards across five corporations. The table is
+created by a Flyway migration; the polygons are loaded separately, because they
+change on an electoral timetable rather than a deployment one:
+
+```bash
+node scripts/load-wards.mjs           # defaults to docs/wards_bengaluru_gba.geojson
+```
+
+Idempotent — it upserts on the source file's own `id2`, so running it twice
+leaves 369 rows. It never writes the `officer_*` columns, so contacts entered by
+hand survive a reload.
+
+Three things about the source file are handled by the loader and are worth
+knowing if you ever swap it for a newer one:
+
+- **Coordinates are stored `[latitude, longitude]`.** GeoJSON and PostGIS both
+  expect `[longitude, latitude]`, so loading it as-is puts every ward in the
+  Indian Ocean and `ST_Contains` matches nothing — with no error. The loader
+  applies `ST_FlipCoordinates` and prints the before/after extent so the
+  correction is visible every run.
+- **19 features are `GeometryCollection`s holding a Polygon *and* a
+  LineString** — residue from a KML export. `ST_CollectionExtract(g, 3)` keeps
+  only the polygonal parts.
+- **8 polygons are invalid** in the source (self-intersections). `ST_MakeValid`
+  repairs them; the loader lists which, and the repairs are area-neutral. This
+  is not cosmetic — GEOS raises `TopologyException` on overlap and intersection
+  tests against invalid geometry.
+
+`ward_id` is **not unique**: numbering restarts per corporation, so ward "2" is
+Aerocity in North and Kadirenahalli in South. The key is
+`(corporation_id, ward_id)`.
+
+Every new report is tagged with the ward containing it via `ST_Contains`. A
+point outside every ward is recorded as `ward_match = 'OUTSIDE'` with a null
+ward rather than rejected — the GBA area has edges, and a report just beyond one
+is still a report. Officer contact columns exist but are empty, and nothing
+auto-routes to a named officer.
+
 ## Database notes
 
 Locations are `geometry(Point, 4326)` — WGS-84, the coordinate system GPS and
@@ -219,9 +259,10 @@ serving tiles with HTTP 200 — a pixel check would pass a blank map.
 
 ## Status
 
-Roadmap **Phase 0, Phase 1, and Phase 2.1–2.2 and 2.4 are complete**: schema,
-REST API, photo upload, the report → track UI, the live map with clustering and
-a heatmap, and DBSCAN hotspot detection. Installable as a PWA.
+Roadmap **Phase 0, Phase 1 and Phase 2 are complete**: schema, REST API, photo
+upload, the report → track UI, the live map with clustering and a heatmap,
+DBSCAN hotspot detection, and GBA ward boundaries with `ST_Contains` routing.
+Installable as a PWA.
 
 **Heatmap and hotspots are not the same thing**, and the map keeps them apart.
 The heatmap is a rendering of density that changes as you zoom. A hotspot is
@@ -230,9 +271,9 @@ extent in metres, and is the same whatever the map is doing — drawn as an ambe
 ring around the cluster it describes, so a cluster with no ring is just pins
 that happen to be near each other.
 
-Not built yet: ward boundaries and `ST_Contains` auto-routing (2.3, needs GBA
-ward GeoJSON sourced externally), service worker / offline caching, reverse
-geocoding for the address field, and any way to advance a report past
+Not built yet: the ward-filtered complaints endpoint (2.3.5), officer contacts
+(the columns are there, deliberately empty), service worker / offline caching,
+reverse geocoding for the address field, and any way to advance a report past
 `REPORTED` (needs the admin side, Phase 7).
 
 The database ships **empty** — there is no seed data, by design. The first

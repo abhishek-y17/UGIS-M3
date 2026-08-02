@@ -67,6 +67,21 @@ public class Complaint {
 	@Column(name = "address_text")
 	private String addressText;
 
+	/**
+	 * The ward this report falls in (roadmap 2.3.4), or null.
+	 *
+	 * <p>A plain UUID rather than a {@code @ManyToOne}: nothing needs the ward's
+	 * own fields, and an association would have to be fetched or explicitly
+	 * avoided on every path that serialises a complaint.
+	 */
+	@Column(name = "ward_id")
+	private UUID wardId;
+
+	@Enumerated(EnumType.STRING)
+	@JdbcTypeCode(SqlTypes.NAMED_ENUM)
+	@Column(name = "ward_match", nullable = false, columnDefinition = "ward_match")
+	private WardMatch wardMatch = WardMatch.PENDING;
+
 	@Column(name = "created_at", nullable = false, insertable = false, updatable = false)
 	private Instant createdAt;
 
