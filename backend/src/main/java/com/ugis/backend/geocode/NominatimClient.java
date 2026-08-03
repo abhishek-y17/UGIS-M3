@@ -92,9 +92,13 @@ public class NominatimClient {
 	public NominatimClient(GeocodingProperties props) {
 		this.props = props;
 
+		// The millisecond overloads, not the Duration ones. `timeoutMs()` is
+		// already an int, so wrapping it only to have Spring unwrap it added a
+		// step — and `Duration.ofMillis` carries no nullness annotation, which
+		// leaves static analysis unable to prove the argument is non-null.
 		SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-		factory.setConnectTimeout(Duration.ofMillis(props.timeoutMs()));
-		factory.setReadTimeout(Duration.ofMillis(props.timeoutMs()));
+		factory.setConnectTimeout(props.timeoutMs());
+		factory.setReadTimeout(props.timeoutMs());
 		this.http = RestClient.builder().requestFactory(factory).build();
 
 		int capacity = props.cacheSize();

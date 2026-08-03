@@ -1,6 +1,7 @@
 package com.ugis.backend.geocode;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.lang.NonNull;
 
 /**
  * Settings for reverse geocoding against Nominatim (OSM).
@@ -19,12 +20,18 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param timeoutMs     connect and read timeout for the upstream call
  * @param cacheSize     most recent lookups held in memory
  * @param cacheHours    how long a cached result stays fresh
+ *
+ * <p>{@code baseUrl} and {@code userAgent} are marked non-null because the
+ * compact constructor substitutes a default for null or blank, so they cannot
+ * come out null — and saying so is what lets callers hand them straight to APIs
+ * that require a non-null argument. {@code email} is left unmarked because it
+ * is legitimately optional.
  */
 @ConfigurationProperties(prefix = "app.geocoding")
 public record GeocodingProperties(
 		boolean enabled,
-		String baseUrl,
-		String userAgent,
+		@NonNull String baseUrl,
+		@NonNull String userAgent,
 		String email,
 		long minIntervalMs,
 		long maxWaitMs,
