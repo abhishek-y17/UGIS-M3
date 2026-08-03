@@ -8,6 +8,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.lang.NonNull;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -68,5 +69,26 @@ public class WardController {
 	@GetMapping(value = "/extent", produces = MediaType.APPLICATION_JSON_VALUE)
 	public ResponseEntity<String> extent() {
 		return ResponseEntity.ok().cacheControl(CACHE).body(wards.extentJson());
+	}
+
+	/**
+	 * The ward containing a point — what the report form shows while the pin moves.
+	 *
+	 * <p>Falling outside every ward is a normal answer, not an error: the reporter
+	 * has panned off the GBA area and needs to be told so. It comes back as
+	 * {@code {"matched": false}} with a 200 rather than a 404, so the picker can
+	 * render it without treating a routine outcome as a failed request.
+	 */
+	@GetMapping(value = "/at", produces = MediaType.APPLICATION_JSON_VALUE)
+	public ResponseEntity<String> wardAt(
+			@RequestParam double lat,
+			@RequestParam double lng) {
+
+		String ward = wards.findWardAtJson(lng, lat).orElse(null);
+		String body = ward == null
+				? "{\"matched\":false}"
+				: "{\"matched\":true,\"ward\":" + ward + "}";
+
+		return ResponseEntity.ok().cacheControl(CACHE).body(body);
 	}
 }

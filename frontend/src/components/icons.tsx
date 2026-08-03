@@ -156,3 +156,38 @@ export function TrashIcon(props: SVGProps<SVGSVGElement>) {
     </Icon>
   );
 }
+
+/** "Use my location" — the GPS crosshair, distinct from the map's place pin. */
+export function CrosshairIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon {...props}>
+      <circle cx="12" cy="12" r="7" />
+      <circle cx="12" cy="12" r="2.25" />
+      <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
+    </Icon>
+  );
+}
+
+/** A building/office block — marks the civic ward line. */
+export function BuildingIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon {...props}>
+      <path d="M4 21V6a1 1 0 0 1 1-1h7a1 1 0 0 1 1 1v15" />
+      <path d="M13 21V10a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1v11" />
+      <path d="M7 9h2M7 13h2M16.5 13h1M16.5 17h1" />
+      <path d="M3 21h18" />
+    </Icon>
+  );
+}
+
+/** A signposted road — marks the geocoded street line. */
+export function RoadSignIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon {...props}>
+      <path d="M12 15v6" />
+      <rect x="3" y="4" width="18" height="7" rx="1.5" />
+      <path d="M12 4V2.5" />
+      <path d="M8 7.5h5" />
+    </Icon>
+  );
+}

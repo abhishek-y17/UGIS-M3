@@ -336,12 +336,34 @@ test.describe("full report → track loop", () => {
 test.describe("geolocation denied", () => {
   test.use({ permissions: [] });
 
-  test("shows a recoverable error and blocks submission", async ({ page }) => {
+  test("falls back to the map instead of dead-ending", async ({ page }) => {
     await page.goto("/report");
 
-    await expect(page.getByText(/permission was denied|couldn.t be determined/i))
-      .toBeVisible({ timeout: 20_000 });
-    await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+    // The invitation, not just the diagnosis: a denied permission has to leave
+    // a way forward on screen.
+    await expect(page.getByTestId("location-failure")).toContainText(
+      /tap the map to place your report/i,
+      { timeout: 20_000 },
+    );
+    await expect(page.getByTestId("location-failure")).toContainText(
+      /permission is turned off/i,
+    );
+
+    // The map opens by itself — the fallback is not another button away.
+    await expect(page.getByTestId("picker-map")).toBeVisible();
+    await expect(page.getByRole("button", { name: /use my location/i })).toBeVisible();
+  });
+
+  test("a visible map does not silently supply a default location", async ({
+    page,
+  }) => {
+    await page.goto("/report");
+    await expect(page.getByTestId("picker-map")).toBeVisible({ timeout: 20_000 });
+
+    // The map is centred on Bangalore, but nothing has been chosen. Treating
+    // that centre as the report's location would file reports at a spot the
+    // reporter never picked.
+    await expect(page.getByTestId("location-coords")).toHaveCount(0);
 
     await page
       .getByLabel("Describe the issue")
@@ -349,6 +371,20 @@ test.describe("geolocation denied", () => {
     await page.getByRole("button", { name: "Submit report" }).click();
 
     await expect(alerts(page).first()).toContainText(/need your location/i);
+    await expect(page).toHaveURL(/\/report$/);
+  });
+
+  test("the map the failure opened can still be closed", async ({ page }) => {
+    await page.goto("/report");
+    await expect(page.getByTestId("picker-map")).toBeVisible({ timeout: 20_000 });
+
+    // Visibility was previously derived from the failure state as well as the
+    // toggle, so the toggle could never win and this button did nothing.
+    await page.getByTestId("toggle-map-picker").click();
+    await expect(page.getByTestId("picker-map")).toHaveCount(0);
+
+    await page.getByTestId("toggle-map-picker").click();
+    await expect(page.getByTestId("picker-map")).toBeVisible();
   });
 });
 
@@ -396,7 +432,297 @@ test.describe("insecure origin", () => {
     await expect(page.getByText(/secure connection/i)).toBeVisible();
     // The misleading advice must not be what we show here.
     await expect(page.getByText(/enable it in your browser settings/i)).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+    // An origin the reporter cannot change is precisely when the manual pin
+    // matters most — it is the only route left.
+    await expect(page.getByTestId("picker-map")).toBeVisible();
+  });
+});
+
+/**
+ * The location picker resolves one coordinate two ways — GPS or a pin the
+ * reporter places — and dresses it with two independent lookups: the street
+ * name from Nominatim, and the ward from our own PostGIS boundaries.
+ *
+ * The asymmetry between those two is the thing worth guarding. The ward is
+ * ours and is what the complaint is routed by; the street name is a third
+ * party that is rate-limited and allowed to be missing. No test here may let
+ * the second become load-bearing.
+ */
+test.describe("location picker", () => {
+  test.use({ permissions: ["geolocation"], geolocation: MG_ROAD });
+
+  /** Reads the three lines the panel is supposed to show together. */
+  async function panel(page: Page) {
+    return {
+      place: await page.getByTestId("location-place").innerText(),
+      ward: await page.getByTestId("location-ward").innerText(),
+      coords: await page.getByTestId("location-coords").innerText(),
+    };
+  }
+
+  /** Waits for the picker's own map to finish loading. */
+  async function pickerReady(page: Page) {
+    await page.getByTestId("picker-map").waitFor();
+    await page.waitForFunction(
+      () =>
+        (window as unknown as { __ugisPickerMap?: { loaded(): boolean } })
+          .__ugisPickerMap?.loaded() === true,
+      null,
+      { timeout: 30_000 },
+    );
+  }
+
+  test("shows street name and ward alongside the coordinates", async ({
+    page,
+  }) => {
+    await page.goto("/report");
+    await expect(page.getByTestId("location-coords")).toBeVisible({
+      timeout: 20_000,
+    });
+
+    // The coordinate on its own is the thing the reporter cannot check; both
+    // human-readable lines have to be there next to it.
+    await expect(page.getByTestId("location-ward")).toContainText(/^Ward \d+ — /, {
+      timeout: 20_000,
+    });
+    await expect(page.getByTestId("location-place")).toContainText(/Bengaluru/i, {
+      timeout: 20_000,
+    });
+    await expect(page.getByTestId("location-coords")).toContainText("12.9756, 77.6068");
+  });
+
+  test("the ward comes from our boundaries, not the geocoder", async ({
+    page,
+  }) => {
+    // With the geocoder blocked entirely, the civic answer must be unchanged —
+    // it never travelled through Nominatim in the first place.
+    await page.route("**/api/geocode/reverse*", (route) => route.abort());
+    await page.goto("/report");
+
+    await expect(page.getByTestId("location-ward")).toContainText(
+      "Ward 25 — Ashokanagar",
+      { timeout: 20_000 },
+    );
+  });
+
+  test("a dead geocoder degrades to coordinates and ward, and still submits", async ({
+    page,
+  }) => {
+    await page.route("**/api/geocode/reverse*", (route) =>
+      route.fulfill({ status: 503, json: { found: false, reason: "unavailable" } }),
+    );
+    await page.goto("/report");
+
+    await expect(page.getByTestId("location-place")).toContainText(
+      /street name unavailable/i,
+      { timeout: 20_000 },
+    );
+    await expect(page.getByTestId("location-ward")).toContainText(/^Ward \d+ — /);
+    await expect(page.getByTestId("location-coords")).toContainText("12.9756");
+
+    // The report is not held hostage by a nicety.
+    await page
+      .getByLabel("Describe the issue")
+      .fill("The geocoder is down and this report must still go through.");
+    await expect(page.getByRole("button", { name: "Submit report" })).toBeEnabled();
+  });
+
+  test("moving the pin updates coordinates, ward and street name", async ({
+    page,
+  }) => {
+    await page.goto("/report");
+    await expect(page.getByTestId("location-coords")).toBeVisible({
+      timeout: 20_000,
+    });
+
+    await page.getByTestId("toggle-map-picker").click();
+    await pickerReady(page);
+
+    const before = await panel(page);
+
+    // Indiranagar — a different ward and a different road from MG Road.
+    await page.evaluate(() => {
+      (
+        window as unknown as {
+          __ugisPickerMap: {
+            jumpTo(o: { center: [number, number]; zoom: number }): void;
+          };
+        }
+      ).__ugisPickerMap.jumpTo({ center: [77.6408, 12.9784], zoom: 16 });
+    });
+
+    await expect(page.getByTestId("location-coords")).toContainText("12.9784, 77.6408");
+    await expect
+      .poll(async () => (await panel(page)).ward, { timeout: 20_000 })
+      .not.toBe(before.ward);
+    await expect
+      .poll(async () => (await panel(page)).place, { timeout: 20_000 })
+      .not.toBe(before.place);
+
+    const after = await panel(page);
+    expect(after.ward).toMatch(/^Ward \d+ — /);
+  });
+
+  test("a jittery pan costs one geocode request, not one per frame", async ({
+    page,
+  }) => {
+    const geocodes: string[] = [];
+    page.on("request", (req) => {
+      if (req.url().includes("/api/geocode/reverse")) geocodes.push(req.url());
+    });
+
+    await page.goto("/report");
+    await expect(page.getByTestId("location-coords")).toBeVisible({
+      timeout: 20_000,
+    });
+    await page.getByTestId("toggle-map-picker").click();
+    await pickerReady(page);
+
+    const before = geocodes.length;
+
+    // Twenty steps in quick succession, as a finger drag or a drifting GPS fix
+    // produces. Nominatim allows about one request a second across the whole
+    // application, so this is the difference between working and being blocked.
+    for (let step = 0; step < 20; step++) {
+      await page.evaluate((n) => {
+        (
+          window as unknown as {
+            __ugisPickerMap: {
+              jumpTo(o: { center: [number, number]; zoom: number }): void;
+            };
+          }
+        ).__ugisPickerMap.jumpTo({
+          center: [77.6068 + n * 0.0002, 12.9756 + n * 0.0002],
+          zoom: 16,
+        });
+      }, step);
+      await page.waitForTimeout(40);
+    }
+
+    // Let the debounce settle and the final lookup land.
+    await expect
+      .poll(async () => (await panel(page)).place, { timeout: 20_000 })
+      .not.toMatch(/looking up/i);
+
+    expect(geocodes.length - before).toBeLessThanOrEqual(2);
+  });
+
+  test("returning to a visited point is served from cache", async ({ page }) => {
+    const geocodes: string[] = [];
+    page.on("request", (req) => {
+      if (req.url().includes("/api/geocode/reverse")) geocodes.push(req.url());
+    });
+
+    await page.goto("/report");
+    await expect(page.getByTestId("location-place")).toContainText(/Bengaluru/i, {
+      timeout: 20_000,
+    });
+    await page.getByTestId("toggle-map-picker").click();
+    await pickerReady(page);
+
+    const jump = (lng: number, lat: number) =>
+      page.evaluate(
+        ([x, y]) => {
+          (
+            window as unknown as {
+              __ugisPickerMap: {
+                jumpTo(o: { center: [number, number]; zoom: number }): void;
+              };
+            }
+          ).__ugisPickerMap.jumpTo({ center: [x, y], zoom: 16 });
+        },
+        [lng, lat],
+      );
+
+    await jump(77.6408, 12.9784);
+    await expect
+      .poll(async () => (await panel(page)).place, { timeout: 20_000 })
+      .not.toMatch(/looking up/i);
+
+    const afterFirstVisit = geocodes.length;
+    await jump(MG_ROAD.longitude, MG_ROAD.latitude);
+    await expect(page.getByTestId("location-coords")).toContainText("12.9756, 77.6068");
+
+    // The answer for this point is already in memory; asking again would spend
+    // a slot in the shared rate limit for nothing.
+    await page.waitForTimeout(2000);
+    expect(geocodes.length).toBe(afterFirstVisit);
+    await expect(page.getByTestId("location-place")).not.toContainText(/looking up/i);
+  });
+
+  test("a pin outside the region is refused, and blocks submission", async ({
+    page,
+  }) => {
+    await page.goto("/report");
+    await expect(page.getByTestId("location-coords")).toBeVisible({
+      timeout: 20_000,
+    });
+    await page.getByTestId("toggle-map-picker").click();
+    await pickerReady(page);
+
+    // Chennai. Inside the map, well outside anything this app can route.
+    await page.evaluate(() => {
+      (
+        window as unknown as {
+          __ugisPickerMap: {
+            jumpTo(o: { center: [number, number]; zoom: number }): void;
+          };
+        }
+      ).__ugisPickerMap.jumpTo({ center: [80.2707, 13.0827], zoom: 14 });
+    });
+
+    await expect(alerts(page).filter({ hasText: /outside the area/i })).toBeVisible({
+      timeout: 20_000,
+    });
+
+    await page
+      .getByLabel("Describe the issue")
+      .fill("A long enough description to pass validation checks.");
+    await page.getByRole("button", { name: "Submit report" }).click();
+
+    await expect(alerts(page).filter({ hasText: /need your location/i })).toBeVisible();
+    await expect(page).toHaveURL(/\/report$/);
+  });
+});
+
+test.describe("location lookup API", () => {
+  test("ward endpoint resolves a point to a ward", async ({ request }) => {
+    const res = await request.get("/api/wards/at?lat=12.9756&lng=77.6068");
+    expect(res.status()).toBe(200);
+
+    const body = await res.json();
+    expect(body.matched).toBe(true);
+    expect(body.ward).toMatchObject({
+      wardId: expect.any(String),
+      wardName: expect.any(String),
+      zoneName: expect.any(String),
+    });
+  });
+
+  test("a point outside every ward is an answer, not an error", async ({
+    request,
+  }) => {
+    // Chennai. This has to come back 200/false: the picker renders it as
+    // "outside the GBA area", and a 404 would read as a broken request.
+    const res = await request.get("/api/wards/at?lat=13.0827&lng=80.2707");
+    expect(res.status()).toBe(200);
+    expect((await res.json()).matched).toBe(false);
+  });
+
+  test("reverse geocode answers with a found flag either way", async ({
+    request,
+  }) => {
+    const res = await request.get("/api/geocode/reverse?lat=12.9756&lng=77.6068");
+    // 503 is a legitimate outcome — the upstream is rate-limited and shared —
+    // so the contract is the body shape, not the status.
+    expect([200, 503]).toContain(res.status());
+
+    const body = await res.json();
+    expect(typeof body.found).toBe("boolean");
+    if (body.found) {
+      expect(typeof body.label).toBe("string");
+      expect(body.label.length).toBeGreaterThan(0);
+    }
   });
 });
 

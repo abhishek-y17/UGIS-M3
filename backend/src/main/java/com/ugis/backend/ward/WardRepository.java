@@ -33,6 +33,33 @@ public interface WardRepository extends JpaRepository<Ward, UUID> {
 	Optional<UUID> findIdContaining(@Param("lng") double lng, @Param("lat") double lat);
 
 	/**
+	 * The ward at a point, as JSON, for the report form's location picker.
+	 *
+	 * <p>Deliberately separate from {@link #findIdContaining}: that one answers
+	 * "which row do I store on the complaint", this one answers "what do I show
+	 * the reporter". Sharing a query would mean either loading the whole entity
+	 * to route a complaint, or a second round trip to name the ward on screen.
+	 *
+	 * <p>Same index-then-exact-test shape, and the same edge semantics — a point
+	 * on a shared boundary matches neither ward, and the caller renders that as
+	 * "outside the GBA area" rather than guessing.
+	 */
+	@Query(value = """
+			SELECT json_build_object(
+			    'wardId', ward_id,
+			    'wardName', ward_name,
+			    'corporation', corporation,
+			    'zone', zone,
+			    'zoneName', zone_name
+			)::text
+			FROM wards
+			WHERE boundary && ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)
+			  AND ST_Contains(boundary, ST_SetSRID(ST_MakePoint(:lng, :lat), 4326))
+			LIMIT 1
+			""", nativeQuery = true)
+	Optional<String> findWardAtJson(@Param("lng") double lng, @Param("lat") double lat);
+
+	/**
 	 * All 369 ward outlines as a GeoJSON FeatureCollection.
 	 *
 	 * <p>Assembled by Postgres rather than mapped through JTS and a DTO. This is
