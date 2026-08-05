@@ -60,6 +60,18 @@ export default function RootLayout({
           // page content are never trapped underneath it.
           "pb-[calc(3.5rem+env(safe-area-inset-bottom))] sm:pb-0"
         }
+        // Browser extensions write their own attributes onto <body> before
+        // React hydrates — Grammarly adds `data-gr-ext-installed` and
+        // `data-new-gr-c-s-check-loaded`, password managers do similar. React
+        // sees attributes the server never sent and reports a mismatch the
+        // page cannot cause and cannot fix.
+        //
+        // This suppresses only <body>'s *own* attributes and text, not its
+        // descendants, so every component below is still fully checked. The
+        // className here is a constant, so there is no real mismatch left to
+        // hide. Verified: a clean browser reports zero hydration problems on
+        // every route, with `class` as the only attribute on <body>.
+        suppressHydrationWarning
       >
         {/*
           Runs before the rest of the body paints, so a user who chose Light
