@@ -157,6 +157,19 @@ export function TrashIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+/** Standings. A cup, not a medal — medals read as "award" rather than "ranking". */
+export function TrophyIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon {...props}>
+      <path d="M7 4h10v5a5 5 0 0 1-10 0z" />
+      <path d="M7 6H4.5a2.5 2.5 0 0 0 2.5 4" />
+      <path d="M17 6h2.5a2.5 2.5 0 0 1-2.5 4" />
+      <path d="M12 14v3" />
+      <path d="M8.5 20h7l-.7-3h-5.6z" />
+    </Icon>
+  );
+}
+
 /** "Use my location" — the GPS crosshair, distinct from the map's place pin. */
 export function CrosshairIcon(props: SVGProps<SVGSVGElement>) {
   return (
@@ -178,6 +191,18 @@ export function BuildingIcon(props: SVGProps<SVGSVGElement>) {
       <path d="M3 21h18" />
     </Icon>
   );
+}
+
+/** A broom — the cleanup flow, distinct from the camera used for reporting. */
+export function BroomIcon(props: SVGProps<SVGSVGElement>) {
+	return (
+		<Icon {...props}>
+			<path d="m9.5 14.5 8-8" />
+			<path d="M13 3.5 20.5 11l-3 3-7.5-7.5z" />
+			<path d="M9.5 14.5 4 20a2.2 2.2 0 0 0 3 0z" />
+			<path d="M4 20c1-2.5 2.7-4.2 5.5-5.5" />
+		</Icon>
+	);
 }
 
 /** A signposted road — marks the geocoded street line. */

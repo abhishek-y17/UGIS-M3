@@ -72,6 +72,15 @@ public class WardController {
 	}
 
 	/**
+	 * All 369 wards as names and keys, no geometry — for the leaderboard's zone
+	 * and ward pickers. A few tens of kB against the GeoJSON endpoint's 600.
+	 */
+	@GetMapping(value = "/list", produces = MediaType.APPLICATION_JSON_VALUE)
+	public ResponseEntity<String> list() {
+		return ResponseEntity.ok().cacheControl(CACHE).body(wards.wardListJson());
+	}
+
+	/**
 	 * The ward containing a point — what the report form shows while the pin moves.
 	 *
 	 * <p>Falling outside every ward is a normal answer, not an error: the reporter

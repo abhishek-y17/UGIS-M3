@@ -165,7 +165,9 @@ test.describe("navigation and static routes", () => {
     // Shrinking the top row to fit was the thing to avoid; every tab has to
     // stay comfortably past the 44 px minimum.
     const tabs = bar.getByRole("link");
-    await expect(tabs).toHaveCount(3);
+    // Four since the leaderboard landed. The size assertion below is the part
+    // that matters — adding a tab must not shrink them below a thumb.
+    await expect(tabs).toHaveCount(4);
     for (const box of await tabs.all()) {
       const size = await box.boundingBox();
       expect(size!.height).toBeGreaterThanOrEqual(44);
@@ -185,6 +187,68 @@ test.describe("navigation and static routes", () => {
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
     );
     expect(overflow).toBeLessThanOrEqual(1);
+  });
+
+  test("Report sits in its own centred grid cell between Map and Track, with no overlap", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 380, height: 780 });
+    await page.goto("/track");
+
+    const nav = page.getByRole("navigation", { name: "Main" });
+    const hrefs = ["/leaderboard", "/map", "/report", "/track"];
+    const boxes = [];
+    for (const href of hrefs) {
+      const box = await nav.locator(`a[href="${href}"]`).first().boundingBox();
+      expect(box).not.toBeNull();
+      boxes.push(box!);
+    }
+
+    // Four equal grid columns: no two adjacent tabs' horizontal ranges
+    // overlap, at a width right at the bottom of the supported range.
+    for (let i = 0; i < boxes.length - 1; i++) {
+      expect(boxes[i].x + boxes[i].width).toBeLessThanOrEqual(boxes[i + 1].x + 0.5);
+    }
+
+    // Report (index 2) sits directly between Map (1) and Track (3), each
+    // reachable with one tab-width step either side — not floating over
+    // either of them the way the previous absolutely-positioned button did.
+    const [, mapBox, reportBox, trackBox] = boxes;
+    expect(reportBox.x).toBeGreaterThanOrEqual(mapBox.x + mapBox.width - 0.5);
+    expect(trackBox.x).toBeGreaterThanOrEqual(reportBox.x + reportBox.width - 0.5);
+
+    // Report renders inside the bar's own row now, not raised above it.
+    const barTop = await nav.evaluate((el) => el.getBoundingClientRect().top);
+    expect(reportBox.y).toBeGreaterThanOrEqual(barTop);
+
+    // Still a real, comfortably-sized target.
+    expect(reportBox.height).toBeGreaterThanOrEqual(44);
+    expect(reportBox.width).toBeGreaterThanOrEqual(44);
+  });
+
+  test("keyboard focus rings the circle, not a box around the whole button", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 380, height: 780 });
+    await page.goto("/track");
+
+    const report = page.getByTestId("bottom-nav-report");
+    const circle = report.locator("span").first();
+    const boxShadow = () => circle.evaluate((el) => getComputedStyle(el).boxShadow);
+
+    const before = await boxShadow();
+
+    // The site-wide focus rule draws a rectangular outline sized to the whole
+    // link — circle and label stacked together — which looked like a broken
+    // box around a round button. This link opts out of it explicitly.
+    await report.focus();
+    await expect(report).toHaveCSS("outline-style", "none");
+
+    // A real focus indicator still has to exist somewhere, or a keyboard user
+    // loses all indication of where they are — it just has to land on the
+    // circle itself, shaped to match it, rather than on the link.
+    const after = await boxShadow();
+    expect(after).not.toBe(before);
   });
 
   test("unknown route renders the 404 page", async ({ page }) => {
@@ -726,6 +790,173 @@ test.describe("location lookup API", () => {
   });
 });
 
+/**
+ * Roadmap 6.4/6.5 — standings.
+ *
+ * These assert the board's *shape and honesty*, never its contents. The ledger
+ * is empty in a clean database and this project refuses seeded data, so a test
+ * expecting names in the list would only pass on a machine that had been
+ * polluted. What must hold either way: the page renders, the tabs work, an
+ * empty board says so plainly rather than looking broken, and the API returns
+ * a well-formed page.
+ */
+test.describe("leaderboard", () => {
+  test("renders with the three scopes and an honest empty state", async ({
+    page,
+  }) => {
+    const problems = trackPageProblems(page);
+    await page.goto("/leaderboard");
+
+    await expect(
+      page.getByRole("heading", { name: "Leaderboard", level: 1 }),
+    ).toBeVisible();
+
+    for (const key of ["overall", "zone", "ward"]) {
+      await expect(page.getByTestId(`leaderboard-tab-${key}`)).toBeVisible();
+    }
+
+    // With no points awarded, the board must explain itself rather than render
+    // an empty box that reads as a failure.
+    await expect(page.getByText(/no points awarded yet/i)).toBeVisible();
+
+    // The rules are stated on the page, including the part that costs us:
+    // anonymous reports earn nothing.
+    await expect(page.getByText(/filing a report earns 10 points/i)).toBeVisible();
+    await expect(page.getByText(/without a phone number/i)).toBeVisible();
+
+    expect(problems, problems.join("\n")).toEqual([]);
+  });
+
+  test("zone and ward tabs ask for a selection before showing a board", async ({
+    page,
+  }) => {
+    await page.goto("/leaderboard");
+
+    await page.getByTestId("leaderboard-tab-zone").click();
+    await expect(page.getByTestId("zone-select")).toBeVisible();
+    // Nothing chosen yet, so there is nothing to rank — and saying "pick a
+    // zone" is more useful than showing an empty overall board relabelled.
+    await expect(page.getByText(/pick a zone/i)).toBeVisible();
+
+    await page.getByTestId("leaderboard-tab-ward").click();
+    await expect(page.getByTestId("ward-select")).toBeVisible();
+    await expect(page.getByText(/pick a ward/i)).toBeVisible();
+  });
+
+  test("pickers are populated from the ward list", async ({ page }) => {
+    await page.goto("/leaderboard");
+
+    await page.getByTestId("leaderboard-tab-zone").click();
+    // Ten real GBA zones, plus the placeholder option.
+    await expect
+      .poll(async () => page.locator('[data-testid="zone-select"] option').count())
+      .toBeGreaterThan(1);
+
+    await page.getByTestId("leaderboard-tab-ward").click();
+    await expect
+      .poll(
+        async () => page.locator('[data-testid="ward-select"] option').count(),
+        { timeout: 15_000 },
+      )
+      .toBe(370);
+  });
+
+  test("selecting a zone loads that zone's board", async ({ page }) => {
+    await page.goto("/leaderboard");
+    await page.getByTestId("leaderboard-tab-zone").click();
+
+    const select = page.getByTestId("zone-select");
+    await expect
+      .poll(async () => select.locator("option").count())
+      .toBeGreaterThan(1);
+
+    const value = await select.locator("option").nth(1).getAttribute("value");
+    await select.selectOption(value!);
+
+    // Empty, because nobody has earned points there — but reached without error.
+    await expect(page.getByText(/no points awarded yet/i)).toBeVisible();
+  });
+
+  test("the leaderboard is marked as the current page in the nav", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto("/leaderboard");
+
+    const link = page
+      .locator("header")
+      .getByRole("link", { name: "Leaderboard", exact: true });
+    await expect(link).toHaveAttribute("aria-current", "page");
+  });
+
+  test("on mobile, the leaderboard tab is named and marked current", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 380, height: 780 });
+    await page.goto("/leaderboard");
+
+    const link = page
+      .getByRole("navigation", { name: "Main" })
+      .getByRole("link", { name: "Leaderboard", exact: true });
+    await expect(link).toHaveAttribute("aria-current", "page");
+  });
+});
+
+test.describe("leaderboard API", () => {
+  test("overall board returns a well-formed page", async ({ request }) => {
+    const res = await request.get("/api/leaderboard");
+    expect(res.status()).toBe(200);
+
+    const body = await res.json();
+    expect(body.scope).toBe("OVERALL");
+    expect(Array.isArray(body.entries)).toBe(true);
+    expect(typeof body.totalEntries).toBe("number");
+    expect(typeof body.hasMore).toBe("boolean");
+
+    // Shape check only where there is something to check — this is deliberately
+    // written to pass on an empty ledger, which is the real state.
+    for (const entry of body.entries) {
+      expect(typeof entry.rank).toBe("number");
+      expect(typeof entry.points).toBe("number");
+      expect(["ROOKIE", "CONTRIBUTOR", "GUARDIAN", "CHAMPION"]).toContain(entry.tier);
+    }
+  });
+
+  test("an unknown zone is an empty board, not an error", async ({ request }) => {
+    const res = await request.get("/api/leaderboard?zoneKey=no-such-zone");
+    expect(res.status()).toBe(200);
+
+    const body = await res.json();
+    expect(body.scope).toBe("ZONE");
+    expect(body.entries).toEqual([]);
+  });
+
+  test("page size is capped", async ({ request }) => {
+    // An uncapped size turns one request into a full-table aggregate.
+    const res = await request.get("/api/leaderboard?size=100000");
+    expect(res.status()).toBe(200);
+    expect((await res.json()).size).toBeLessThanOrEqual(100);
+  });
+
+  test("ward list carries the keys the pickers need, without geometry", async ({
+    request,
+  }) => {
+    const res = await request.get("/api/wards/list");
+    expect(res.status()).toBe(200);
+
+    const { wards } = await res.json();
+    expect(wards).toHaveLength(369);
+    expect(wards[0]).toMatchObject({
+      id: expect.any(String),
+      wardName: expect.any(String),
+      zoneKey: expect.any(String),
+    });
+    // The whole point of this endpoint versus /geojson.
+    expect(wards[0]).not.toHaveProperty("boundary");
+    expect(wards[0]).not.toHaveProperty("geometry");
+  });
+});
+
 test.describe("API contract", () => {
   /**
    * Hits the app's own origin, not the backend directly. That's the path a
@@ -977,8 +1208,16 @@ test.describe("map", () => {
   });
 
   test("map is reachable from the header", async ({ page }) => {
+    // Pinned to a desktop viewport on purpose. Below `sm` the header carries no
+    // route links at all — they move to the bottom tab bar (D-48) — so running
+    // this at a phone size silently tested the tab bar instead of the header it
+    // names. Tab-bar reachability is covered by its own test.
+    await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto("/");
-    await page.getByRole("link", { name: "Map", exact: true }).click();
+    await page
+      .locator("header")
+      .getByRole("link", { name: "Map", exact: true })
+      .click();
     await expect(page).toHaveURL(/\/map$/);
   });
 });

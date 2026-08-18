@@ -25,7 +25,14 @@ Next.js · Spring Boot · PostgreSQL + PostGIS · Redis · Python/FastAPI · Map
 - **Node.js 22.13+** — 22.12 works but warns on some packages
 - **Docker Desktop** — runs Postgres + PostGIS
 
-## Setup
+## Running it
+
+Four things, in this order. The backend and frontend each need their own
+terminal, left open.
+
+### 0. Docker Desktop
+
+Launch it and wait for the engine to come up. Nothing else works until it has.
 
 ### 1. Database
 
@@ -35,6 +42,7 @@ docker compose up -d
 
 Starts `postgis/postgis:16-3.4` on `localhost:5432` (db/user/password all
 `ugis`). PostGIS is pre-enabled. Data persists in the `ugis-db-data` volume.
+Check it with `docker ps` — `ugis-db` should read `(healthy)`.
 
 ### 2. Backend — http://localhost:8080
 
@@ -43,9 +51,12 @@ cd backend
 ./mvnw spring-boot:run      # Windows: .\mvnw.cmd spring-boot:run
 ```
 
-Flyway applies the schema on first start. The app runs with
-`ddl-auto=validate`, so it refuses to boot if the JPA entities drift from the
-migrations.
+Ready in about seven seconds. Flyway applies the schema on first start, and the
+app runs with `ddl-auto=validate`, so it refuses to boot if the JPA entities
+drift from the migrations.
+
+Check it with `curl http://localhost:8080/api/wards/extent` — **not**
+`/actuator/health`, which isn't on the classpath and answers nothing.
 
 ### 3. Frontend — http://localhost:3000
 
@@ -56,15 +67,23 @@ npm install
 npm run dev
 ```
 
+The startup banner prints a `Network:` address for opening the app from a phone
+on the same Wi-Fi. Read it fresh each session — it changes with the network.
+
 ### 4. Verify the two are talking
 
 ```bash
 cd frontend
-npm run test:e2e
+npm run test:e2e            # end-to-end, real browser
+cd ../backend && ./mvnw test  # backend integration tests
 ```
 
 Drives a real Chromium browser against both services on desktop and mobile
 viewports. Passing means the full stack is wired correctly.
+
+> **A 500 on submit usually means the backend process died.** Next proxies
+> `/api/*`, and a refused upstream connection surfaces as a generic 500 — so
+> check the backend terminal before the code.
 
 ## Opening the app from another device
 
@@ -146,6 +165,16 @@ Base URL `http://localhost:8080` when calling the backend directly.
 | `GET` | `/api/complaints/hotspots` | DBSCAN hotspots as GeoJSON |
 | `GET` | `/api/complaints/nearby` | reports within a radius of a point |
 | `GET` | `/api/complaints/stats` | counts by status |
+| `GET` | `/api/wards/at` | the ward containing a point (`lat`, `lng`) |
+| `GET` | `/api/wards/list` | all 369 wards as names and keys, no geometry |
+| `GET` | `/api/geocode/reverse` | street name for a point, via Nominatim |
+| `GET` | `/api/leaderboard` | standings — overall, or by `zoneKey` / `wardId` |
+| `POST` | `/api/complaints/{trackingId}/cleanup/accept` | lock a cleanup to a phone-identified account |
+| `POST` | `/api/complaints/{trackingId}/cleanup/proof` | owner submits proof (multipart `file` + `phone`) |
+| `GET` | `/api/complaints/{trackingId}/cleanup` | the complaint's latest cleanup attempt, or 204 |
+| `GET` | `/api/admin/cleanups/pending` | proofs awaiting review — requires `X-Admin-Key` |
+| `POST` | `/api/admin/cleanups/{cleanupId}/verify` | resolve the complaint, award points — requires `X-Admin-Key` |
+| `POST` | `/api/admin/cleanups/{cleanupId}/reject` | reopen the complaint, no points — requires `X-Admin-Key` |
 
 `hotspots` takes `radiusMeters` (default 150 — how close two reports must be to
 count as neighbours) and `minReports` (default 3 — the smallest group worth the
@@ -293,6 +322,97 @@ ward rather than rejected — the GBA area has edges, and a report just beyond o
 is still a report. Officer contact columns exist but are empty, and nothing
 auto-routes to a named officer.
 
+## Community cleanup
+
+A citizen locks a complaint (`ACCEPTED`), uploads proof once it's cleaned
+(`PROOF_SUBMITTED`), and an admin manually verifies or rejects it — there is no
+CV yet, so a human looks at the photo, and that's stated plainly rather than
+simulated. Verify moves the complaint to `RESOLVED` and awards points in the
+same transaction; reject reopens it to `REPORTED` so someone else can accept
+it.
+
+```
+REPORTED --accept--> IN_PROGRESS --verify--> RESOLVED
+    ^                     |
+    +------reject---------+
+```
+
+**Locking requires a name and phone number — a cleanup can't be anonymous.**
+Unlike filing a report, there has to be someone to pay `ISSUE_RESOLVED` to.
+The phone is resolved against `users` the same way a reporter's is; it's this
+app's only concept of "an account" until Phase 7. Submitting proof asks for
+the same phone again, because there's no login to check "is this the owner"
+against instead.
+
+**Admin verification runs behind a shared key** (`X-Admin-Key`, checked
+against `app.admin.key`), not a role or a login — there is no auth system yet.
+It's a stopgap that stops the endpoint being reachable by accident, not real
+access control, and the admin page (`/admin/cleanups`) is deliberately not
+linked from the site nav.
+
+**Self-resolution is allowed.** A citizen can accept and clean their own
+report and collect both `ISSUE_RESOLVED` and `OWN_REPORT_RESOLVED`. Blocking
+it would need identity strong enough to tell a genuine returning citizen apart
+from someone farming both awards with a second phone number — that's a Phase 7
+question, so v1 states the behaviour instead of half-fixing it.
+
+## Points and the leaderboard
+
+Gamification runs off a single append-only table, `points_ledger`. Every award
+is a row; nothing stores a running total. Rankings are computed by SQL
+aggregation on read.
+
+**There is no Redis**, deliberately. A cached total is a second source of truth
+that drifts from the events that produced it, and once it drifts nothing can
+say which is right. Aggregating on read is slower and always correct, which is
+the right trade at this size. Redis becomes an optimisation over this table if
+the read cost is ever measured to matter.
+
+**Corrections are new rows with negative points**, never edits or deletes. The
+record of points given and then taken back is itself the audit trail.
+
+| Action | Points | State |
+|---|---|---|
+| `REPORT_SUBMITTED` | +10 | **live** |
+| `REPORT_CONFIRMED_GENUINE` | +5 | designed, dormant — needs CV (Phase 3) |
+| `ISSUE_RESOLVED` | +30 | **live** — only on admin cleanup verification (Phase 5) |
+| `OWN_REPORT_RESOLVED` | +5 | **live** — same trigger as `ISSUE_RESOLVED` |
+| `CLEANUP_ACCEPTED` | 0 | designed, dormant, deliberately — see below |
+
+Values are defined once, in `PointsAction`. `CLEANUP_ACCEPTED` stays dormant on
+purpose even though the cleanup flow exists: the only invariant this feature
+promises without a footnote is "points enter the ledger at admin verification,
+and nowhere else," and a 0-point row written at accept time would still be a
+ledger row written somewhere else.
+
+**`ISSUE_RESOLVED` only ever pays a verified account, never a typed name.**
+Group cleanups record participant names and count for display and
+certificates, but in v1 only the locked cleanup owner earns points — splitting
+the award across free-text names would let one verified device clean an issue
+once and add unlimited invented names to multiply it. A formal in-app "join,"
+where other users join a cleanup as verified accounts before it resolves and
+each then earns the award individually, is deferred to v2, once Phase 7's auth
+is solid enough to carry it (D-60).
+
+Tiers are computed from the total: Rookie 0–49, Contributor 50–199, Guardian
+200–499, Champion 500+.
+
+**Zone and ward boards are separate aggregations, not filters.** A citizen's
+score in a zone counts only the points earned from reports filed there, so
+someone can top their ward and sit mid-table overall. Attribution runs ledger
+row → complaint → ward → zone, keyed on `(corporation_id, zone)` — never the
+bare zone code, which repeats across all five corporations.
+
+Two consequences worth stating plainly:
+
+- **Anonymous reports earn nothing.** Points need a user, and a user only
+  exists when a phone number is supplied. Most reports today are anonymous.
+- **Awarding is not yet gated on the report being genuine**, because the CV
+  service that would establish that is Phase 3. A fabricated report earns the
+  same +10 as a real one. This is a known, temporary integrity gap — it closes
+  by gating `REPORT_CONFIRMED_GENUINE` and issuing negative corrections against
+  rejected submissions, both of which the ledger already supports.
+
 ## Database notes
 
 Locations are `geometry(Point, 4326)` — WGS-84, the coordinate system GPS and
@@ -313,7 +433,9 @@ Never edit a migration that has already run.
 | `/track` | Tracking-code lookup |
 | `/track/[trackingId]` | Report detail with status timeline |
 | `/map` | Live map with clustering and hotspot heatmap |
+| `/leaderboard` | Standings — overall, by zone, by ward |
 | `/profile` | Placeholder — accounts arrive in Phase 6 |
+| `/admin/cleanups` | Manual proof verification queue. Not linked from the nav — see Community cleanup above |
 
 Tracking codes are normalised on entry — `blr-7f3k2q`, `7F3K2Q`, and
 `BLR-7F3K2Q` all resolve to the same report. Malformed or unknown codes return
@@ -322,16 +444,28 @@ a real HTTP 404, not a 200 with an error page.
 ## Testing
 
 ```bash
-cd frontend
-npm run test:e2e
+cd frontend && npm run test:e2e     # 156 runs, real browser
+cd backend  && ./mvnw test          # 15 integration tests, real database
 ```
 
-44 Playwright tests across Desktop Chrome and a Pixel 7 viewport (88 runs),
-covering the full report → track loop with mocked geolocation, validation,
-routing, 404 handling, back navigation, theme switching, the photo picker, the
-map, and the PWA manifest — plus overflow checks at 390 / 820 / 1440 / 1920 px
-and a 360 px header check. Tests fail on any console error, page error, or
-failed network request, not just on missing text.
+**End to end:** 78 Playwright tests across Desktop Chrome and a Pixel 7
+viewport (156 runs), covering the full report → track loop with mocked
+geolocation, validation, routing, 404 handling, back navigation, theme
+switching, the photo picker, the map, the location picker, the leaderboard, the
+mobile bottom nav's centred Report tab, and the PWA manifest — plus overflow
+checks at 390 / 820 / 1440 / 1920 px and a 360 px header check. Tests fail on
+any console error, page error, or failed network request, not just on missing
+text.
+
+**Backend:** `@SpringBootTest` against the real database, covering points
+awarding, the leaderboard SQL, and the full cleanup loop (accept → proof →
+admin verify/reject, points landing only on verification and only on the
+owner + reporter, never on a typed participant name). Every test is
+transactional and rolls back, so the suite leaves no rows behind — this
+project ships an empty database on purpose, and a test that seeded it would
+be the first crack in that. The cleanup loop was also verified once live,
+through the real HTTP endpoints with throwaway data immediately deleted
+afterward — see docs/PROCESS.md.
 
 One theme test runs with **JavaScript disabled entirely**, which is the only
 way to prove the sun/moon icon is chosen by CSS rather than after hydration.
@@ -343,10 +477,20 @@ serving tiles with HTTP 200 — a pixel check would pass a blank map.
 
 ## Status
 
-Roadmap **Phase 0, Phase 1 and Phase 2 are complete**: schema, REST API, photo
-upload, the report → track UI, the live map with clustering, type-coded pins,
-zone and ward overlays, GBA ward boundaries with `ST_Contains` routing, and
-DBSCAN hotspot detection. Installable as a PWA.
+Roadmap **Phase 1 and Phase 2 are essentially complete**, the **Phase 6
+leaderboard foundation** is in, and **Phase 5's cleanup flow shipped as v1**:
+schema, REST API, photo upload, the report → track UI, the live map with
+clustering, type-coded pins, zone and ward overlays, GBA ward boundaries with
+`ST_Contains` routing, DBSCAN hotspot detection, a location picker with
+reverse geocoding, the community cleanup loop (accept → proof → admin verify),
+and the points ledger with overall / zone / ward standings — now actually
+earning points from resolved cleanups, not just filed reports. Installable as
+a PWA.
+
+Two sub-tasks are outstanding in otherwise finished phases: **Redis (0.1.4)**
+was never installed — nothing needs it, and the leaderboard was built on SQL
+deliberately — and **the ward-filtered complaints endpoint (2.3.5)** does not
+exist, though the `ward_id` FK and index do.
 
 The DBSCAN hotspot endpoints (`/api/complaints/hotspots`, `/nearby`) are built
 and tested but **not shown on the map** — the overlay was pulled for now
@@ -360,10 +504,14 @@ extent in metres, and is the same whatever the map is doing — drawn as an ambe
 ring around the cluster it describes, so a cluster with no ring is just pins
 that happen to be near each other.
 
-Not built yet: the ward-filtered complaints endpoint (2.3.5), officer contacts
-(the columns are there, deliberately empty), service worker / offline caching,
-reverse geocoding for the address field, and any way to advance a report past
-`REPORTED` (needs the admin side, Phase 7).
+Not built yet: officer contacts (the columns are there, deliberately empty),
+service worker / offline caching, persisting the geocoded street name onto the
+report, the CV service, real admin auth (Phase 5's admin verification runs
+behind a shared key instead, not a role or login), and a formal in-app "join"
+so a whole cleanup group can earn points rather than just the locked owner
+(v2 — see Community cleanup above).
 
 The database ships **empty** — there is no seed data, by design. The first
-report you submit is the first row.
+report you submit is the first row, and the leaderboard is genuinely empty
+until someone files a report with a phone number.
+

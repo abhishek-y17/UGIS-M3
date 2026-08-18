@@ -56,9 +56,11 @@ export default function RootLayout({
       <body
         className={
           "flex min-h-full flex-col bg-background text-foreground " +
-          // Clears the fixed mobile tab bar so the footer and the last of the
-          // page content are never trapped underneath it.
-          "pb-[calc(3.5rem+env(safe-area-inset-bottom))] sm:pb-0"
+          // Clears the fixed mobile tab bar. Report's cell is the tallest —
+          // a 44px circle plus label — so the bar's height (and this
+          // padding) is sized off that cell, not the plainer 56px tabs
+          // either side of it.
+          "pb-[calc(4.75rem+env(safe-area-inset-bottom))] sm:pb-0"
         }
         // Browser extensions write their own attributes onto <body> before
         // React hydrates — Grammarly adds `data-gr-ext-installed` and

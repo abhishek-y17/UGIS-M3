@@ -134,6 +134,36 @@ public interface WardRepository extends JpaRepository<Ward, UUID> {
 	String zoneBoundariesGeoJson(@Param("tolerance") double tolerance);
 
 	/**
+	 * Every ward as a flat list, without geometry — for the leaderboard's zone
+	 * and ward pickers (roadmap 6.5).
+	 *
+	 * <p>Deliberately not the GeoJSON endpoint. That one is 600 kB of polygons
+	 * simplified for drawing; a dropdown needs names and keys, and shipping the
+	 * boundaries to populate a {@code <select>} would be most of a megabyte for
+	 * text nobody plots.
+	 *
+	 * <p>{@code zoneKey} is composed here rather than in the client so the
+	 * corporation-qualified form has one definition, matching the zone
+	 * boundaries endpoint and the leaderboard query.
+	 */
+	@Query(value = """
+			SELECT json_build_object(
+			    'wards', COALESCE(json_agg(json_build_object(
+			        'id', id,
+			        'wardId', ward_id,
+			        'wardName', ward_name,
+			        'corporation', corporation,
+			        'corporationId', corporation_id,
+			        'zone', zone,
+			        'zoneName', zone_name,
+			        'zoneKey', corporation_id || '-' || zone
+			    ) ORDER BY corporation, zone, ward_name), '[]'::json)
+			)::text
+			FROM wards
+			""", nativeQuery = true)
+	String wardListJson();
+
+	/**
 	 * Bounding box of every ward, for framing the map on first load.
 	 *
 	 * <p>Derived rather than hard-coded so it stays correct if the boundary set

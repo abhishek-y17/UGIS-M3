@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-import { CameraIcon, MapIcon, SearchIcon } from "./icons";
+import { CameraIcon, MapIcon, SearchIcon, TrophyIcon } from "./icons";
 import { cx } from "./ui";
 
 /**
@@ -28,10 +28,29 @@ type NavItem = {
   cta?: boolean;
 };
 
-const ITEMS: NavItem[] = [
+/** Every route link except the primary action, in reading order. */
+const TABS: NavItem[] = [
+  { href: "/map", label: "Map", icon: MapIcon },
+  { href: "/leaderboard", label: "Leaderboard", icon: TrophyIcon },
+  { href: "/track", label: "Track", icon: SearchIcon },
+];
+
+const REPORT: NavItem = { href: "/report", label: "Report", icon: CameraIcon, cta: true };
+
+/** Desktop order: unchanged by the mobile layout below. */
+const ITEMS: NavItem[] = [...TABS, REPORT];
+
+/**
+ * Mobile bottom bar only, four equal grid columns: Leaderboard, Map, Report,
+ * Track — Map and Track flank Report directly, Leaderboard sits on the
+ * outer edge. Profile stays desktop-header-only, on purpose: it's an
+ * account-level control, not a navigation destination, which is the same
+ * reason it sits on the far side of a divider from `TopNav` up there too.
+ */
+const MOBILE_TABS: NavItem[] = [
+  { href: "/leaderboard", label: "Leaderboard", icon: TrophyIcon },
   { href: "/map", label: "Map", icon: MapIcon },
   { href: "/track", label: "Track", icon: SearchIcon },
-  { href: "/report", label: "Report", icon: CameraIcon, cta: true },
 ];
 
 /**
@@ -85,61 +104,112 @@ export function TopNav() {
 /**
  * Mobile: a bottom tab bar rather than a squeezed top row.
  *
- * Three items, the theme toggle and the profile link do not fit across ~380 px
- * at a tappable size, and shrinking them to fit is the one thing worth
- * avoiding — these are the app's main routes and they are used one-handed,
- * outdoors, often in a hurry. The top bar keeps the identity and the
- * account-level controls; navigation moves to where a thumb actually reaches.
+ * Four equal grid columns — Leaderboard, Map, Report, Track. Report sits
+ * directly between Map and Track, its two closest, highest-priority
+ * neighbours for a thumb; with only one destination left for the outer
+ * edges (Leaderboard), the exact geometric midpoint of the bar isn't
+ * achievable without an empty filler column, which would just trade one
+ * kind of lopsidedness for another. Each tab's *own* column is still
+ * centred by construction, which is what actually matters: a grid column's
+ * horizontal bounds are fixed by its track, not computed from a shared
+ * midpoint, so nothing can drift or overlap a neighbour the way the
+ * earlier absolutely-positioned attempt did (see git history on this file
+ * for that bug).
  */
 export function BottomNav() {
   const isActive = useActiveHref();
 
   return (
-    <nav
-      aria-label="Main"
-      className={cx(
-        "fixed inset-x-0 bottom-0 z-40 border-t border-border bg-background/95 backdrop-blur-md sm:hidden",
-        // Clears the home indicator on a notched phone.
-        "pb-[env(safe-area-inset-bottom)]",
-      )}
-    >
-      <ul className="flex items-stretch justify-around">
-        {ITEMS.map(({ href, label, icon: Icon, cta }) => {
-          const active = isActive(href);
-          return (
-            <li key={href} className="flex-1">
-              <Link
-                href={href}
-                aria-current={active ? "page" : undefined}
-                className={cx(
-                  // 56 px tall: comfortably past the 44 px minimum, with the
-                  // whole cell tappable rather than just the glyph.
-                  "relative flex min-h-14 flex-col items-center justify-center gap-0.5 px-2 py-1.5 text-[0.7rem] font-medium transition-colors",
-                  !cta && (active ? "text-primary" : "text-muted"),
-                )}
-              >
-                {active && (
-                  <span
-                    className="absolute inset-x-5 top-0 h-[3px] rounded-full bg-primary"
-                    aria-hidden
-                  />
-                )}
-                {cta ? (
-                  <span className="flex items-center gap-1.5 rounded-full bg-primary px-3.5 py-2 text-primary-contrast">
-                    <Icon className="size-[18px]" />
-                    {label}
-                  </span>
-                ) : (
-                  <>
-                    <Icon className="size-[22px]" />
-                    {label}
-                  </>
-                )}
-              </Link>
-            </li>
-          );
-        })}
-      </ul>
+    <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-40 sm:hidden">
+      <div className="border-t border-border bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md">
+        <ul className="grid grid-cols-4 items-center">
+          <Tab {...MOBILE_TABS[0]} active={isActive(MOBILE_TABS[0].href)} />
+          <Tab {...MOBILE_TABS[1]} active={isActive(MOBILE_TABS[1].href)} />
+          <ReportTab active={isActive(REPORT.href)} />
+          <Tab {...MOBILE_TABS[2]} active={isActive(MOBILE_TABS[2].href)} />
+        </ul>
+      </div>
     </nav>
+  );
+}
+
+/** One plain bottom-bar cell — Leaderboard, Map, Track or Profile. */
+function Tab({ href, label, icon: Icon, active }: NavItem & { active: boolean }) {
+  return (
+    <li className="flex justify-center">
+      <Link
+        href={href}
+        aria-current={active ? "page" : undefined}
+        className={cx(
+          // 56 px tall: comfortably past the 44 px minimum, with the whole
+          // cell tappable rather than just the glyph.
+          "relative flex min-h-14 w-full flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[0.7rem] font-medium transition-colors",
+          active ? "text-primary" : "text-muted",
+        )}
+      >
+        {active && (
+          <span
+            className="absolute inset-x-5 top-0 h-[3px] rounded-full bg-primary"
+            aria-hidden
+          />
+        )}
+        <Icon className="size-[22px]" />
+        {label}
+      </Link>
+    </li>
+  );
+}
+
+/**
+ * The middle grid cell. Report is the app's primary action, so it gets a
+ * larger filled circle rather than the plain glyph the other four tabs use —
+ * prominence comes from colour, size and shadow, not from breaking out of
+ * the grid the way the previous absolutely-positioned button did.
+ */
+function ReportTab({ active }: { active: boolean }) {
+  return (
+    <li className="flex justify-center">
+      <Link
+        href={REPORT.href}
+        aria-current={active ? "page" : undefined}
+        data-testid="bottom-nav-report"
+        // `group` lets the circle below react to *this* link's focus state.
+        // `report-fab` opts out of the site-wide focus outline — see
+        // globals.css for why a Tailwind utility can't do that here.
+        className="report-fab group flex min-h-14 w-full flex-col items-center justify-center gap-0.5 py-1.5"
+      >
+        <span
+          className={cx(
+            // 44 px — the accessibility minimum on its own, and already the
+            // most prominent glyph on the bar next to the 22 px tab icons.
+            "flex size-11 items-center justify-center rounded-full bg-primary text-primary-contrast",
+            "shadow-[var(--shadow-lift)] transition-transform active:scale-95",
+            // The fill is constant — Report is always the CTA, on every
+            // route — so "you are here" needs a second signal, the same
+            // split the desktop nav uses. A ring is that signal's shape once
+            // the marker can no longer be a bar under a row.
+            //
+            // The keyboard-focus ring is the same shape for the same reason:
+            // the site-wide rectangular outline is sized to the whole Link,
+            // which stacks this circle *and* the label below it, and drew a
+            // rectangle around both. A ring on the circle itself is
+            // shaped by its own rounded-full, so it always renders as a
+            // circle regardless of what the Link around it looks like.
+            "group-focus-visible:ring-[3px] group-focus-visible:ring-primary group-focus-visible:ring-offset-2 group-focus-visible:ring-offset-background",
+            active && "ring-[3px] ring-primary ring-offset-2 ring-offset-background",
+          )}
+        >
+          <REPORT.icon className="size-5" />
+        </span>
+        <span
+          className={cx(
+            "text-[0.7rem] font-medium",
+            active ? "text-primary" : "text-muted",
+          )}
+        >
+          {REPORT.label}
+        </span>
+      </Link>
+    </li>
   );
 }

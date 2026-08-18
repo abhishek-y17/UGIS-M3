@@ -4,10 +4,11 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 
 import { BackButton } from "@/components/BackButton";
+import { CleanupCard } from "@/components/CleanupCard";
 import { StatusTimeline } from "@/components/StatusTimeline";
 import { PinIcon } from "@/components/icons";
 import { Card, StatusPill } from "@/components/ui";
-import { ApiError, getComplaint, photoUrl } from "@/lib/api";
+import { ApiError, getCleanup, getComplaint, photoUrl } from "@/lib/api";
 import {
   ISSUE_LABELS,
   formatCoords,
@@ -60,6 +61,7 @@ export async function generateMetadata({
 
 export default async function TrackDetailPage({ params }: PageProps) {
   const report = await resolve(params);
+  const cleanup = await getCleanup(report.trackingId);
 
   return (
     <div className="container-page max-w-3xl py-6 sm:py-10 lg:py-14">
@@ -133,6 +135,12 @@ export default async function TrackDetailPage({ params }: PageProps) {
             updatedAt={report.updatedAt}
           />
         </Card>
+
+        <CleanupCard
+          trackingId={report.trackingId}
+          complaintStatus={report.status}
+          initial={cleanup}
+        />
       </div>
     </div>
   );

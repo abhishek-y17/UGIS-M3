@@ -62,6 +62,21 @@ export function formatDateTime(iso: string): string {
   }).format(date);
 }
 
+/**
+ * A bare calendar date (e.g. a planned cleanup date), not an instant.
+ * Formatted in UTC deliberately: the value has no time-of-day or timezone of
+ * its own, so converting it to `Asia/Kolkata` the way `formatDateTime` does
+ * for real timestamps could shift it a day either way.
+ */
+export function formatDate(isoDate: string): string {
+  const date = new Date(`${isoDate}T00:00:00Z`);
+  if (Number.isNaN(date.getTime())) return "";
+  return new Intl.DateTimeFormat("en-IN", {
+    dateStyle: "medium",
+    timeZone: "UTC",
+  }).format(date);
+}
+
 export function formatCoords(lat: number, lng: number): string {
   return `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
 }

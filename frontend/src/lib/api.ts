@@ -105,7 +105,8 @@ type RequestOptions = {
   cache?: RequestCache;
 };
 
-async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+/** Exported so `admin.ts` can reuse the same error handling for the admin-key header. */
+export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   let res: Response;
   try {
     res = await fetch(`${API_BASE}${path}`, {
@@ -200,6 +201,79 @@ export function listComplaints(
     signal,
     cache: "no-store",
   });
+}
+
+export type CleanupStatus = "ACCEPTED" | "PROOF_SUBMITTED" | "VERIFIED" | "REJECTED";
+
+export type CleanupInfo = {
+  status: CleanupStatus;
+  ownerName: string;
+  plannedDate: string | null;
+  proofPhotoUrl: string | null;
+  participantNames: string | null;
+  participantCount: number | null;
+  acceptedAt: string;
+  submittedAt: string | null;
+  verifiedAt: string | null;
+};
+
+export type AcceptCleanupInput = {
+  name: string;
+  phone: string;
+  plannedDate?: string;
+};
+
+export type SubmitCleanupProofInput = {
+  phone: string;
+  file: File;
+  participantNames?: string;
+  participantCount?: number;
+};
+
+/** The complaint's latest cleanup attempt, or `undefined` if there has never been one. */
+export function getCleanup(
+  trackingId: string,
+  signal?: AbortSignal,
+): Promise<CleanupInfo | undefined> {
+  return request<CleanupInfo | undefined>(
+    `/api/complaints/${encodeURIComponent(trackingId)}/cleanup`,
+    { signal, cache: "no-store" },
+  );
+}
+
+export function acceptCleanup(
+  trackingId: string,
+  input: AcceptCleanupInput,
+  signal?: AbortSignal,
+): Promise<CleanupInfo> {
+  return request<CleanupInfo>(
+    `/api/complaints/${encodeURIComponent(trackingId)}/cleanup/accept`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+      signal,
+    },
+  );
+}
+
+export function submitCleanupProof(
+  trackingId: string,
+  input: SubmitCleanupProofInput,
+  signal?: AbortSignal,
+): Promise<CleanupInfo> {
+  const form = new FormData();
+  form.append("phone", input.phone);
+  form.append("file", input.file);
+  if (input.participantNames) form.append("participantNames", input.participantNames);
+  if (input.participantCount != null) {
+    form.append("participantCount", String(input.participantCount));
+  }
+  // Content-Type is deliberately unset — see uploadComplaintPhoto above.
+  return request<CleanupInfo>(
+    `/api/complaints/${encodeURIComponent(trackingId)}/cleanup/proof`,
+    { method: "POST", body: form, signal },
+  );
 }
 
 /**

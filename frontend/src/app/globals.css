@@ -82,6 +82,23 @@ body {
   border-radius: 4px;
 }
 
+/*
+ * The mobile Report button opts out of the rule above and draws its own ring
+ * instead, on the circular icon rather than the link.
+ *
+ * The link wraps that circle *and* its label, stacked, so the default
+ * rectangular outline framed both together — a box around a floating round
+ * button, which read as broken rather than focused. A Tailwind utility such
+ * as `outline-none` cannot fix this: this rule is unlayered plain CSS, and
+ * per the lesson already paid for once in this file (see `.container-page`
+ * above), unlayered CSS beats anything in a Tailwind layer regardless of
+ * specificity or source order. Only another unlayered rule can override it,
+ * which is what this is.
+ */
+.report-fab:focus-visible {
+  outline: none;
+}
+
 /* ---------------------------------------------------------------------------
    Page container.
 

@@ -16,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import com.ugis.backend.common.NotFoundException;
+import com.ugis.backend.points.PointsService;
 import com.ugis.backend.storage.PhotoStorage;
 import com.ugis.backend.complaint.dto.ComplaintResponse;
 import com.ugis.backend.complaint.dto.ComplaintSummary;
@@ -39,16 +40,19 @@ public class ComplaintService {
 	private final WardRepository wards;
 	private final TrackingIdGenerator trackingIds;
 	private final PhotoStorage photoStorage;
+	private final PointsService points;
 	private final GeometryFactory geometryFactory =
 			new GeometryFactory(new PrecisionModel(), SRID_WGS84);
 
 	public ComplaintService(ComplaintRepository complaints, UserRepository users,
-			WardRepository wards, TrackingIdGenerator trackingIds, PhotoStorage photoStorage) {
+			WardRepository wards, TrackingIdGenerator trackingIds, PhotoStorage photoStorage,
+			PointsService points) {
 		this.complaints = complaints;
 		this.users = users;
 		this.wards = wards;
 		this.trackingIds = trackingIds;
 		this.photoStorage = photoStorage;
+		this.points = points;
 	}
 
 	/**
@@ -78,7 +82,26 @@ public class ComplaintService {
 		complaint.setUser(resolveReporter(request));
 		assignWard(complaint, request.longitude(), request.latitude());
 
-		return ComplaintResponse.from(complaints.save(complaint));
+		Complaint saved = complaints.save(complaint);
+
+		/*
+		 * 6.3 — the award rides on this transaction, not a separate one.
+		 *
+		 * Called inside the same @Transactional as the save above, so the report
+		 * and its points commit together or roll back together. There is no
+		 * ordering here that can leave a report with no award or an award with
+		 * no report — which is the only property that makes a ledger derived
+		 * from events trustworthy.
+		 *
+		 * Anonymous reports award nothing: with no phone number there is no user
+		 * to credit. That is a real limitation of the current model, not a bug
+		 * in this line — see PointsService.
+		 */
+		points.awardReportSubmitted(
+				saved.getUser() == null ? null : saved.getUser().getId(),
+				saved.getId());
+
+		return ComplaintResponse.from(saved);
 	}
 
 	/**
