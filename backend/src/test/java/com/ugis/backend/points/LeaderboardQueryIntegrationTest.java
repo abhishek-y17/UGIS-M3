@@ -4,29 +4,27 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.transaction.annotation.Transactional;
 
 import com.ugis.backend.complaint.ComplaintService;
 import com.ugis.backend.complaint.IssueType;
 import com.ugis.backend.complaint.dto.CreateComplaintRequest;
 import com.ugis.backend.points.dto.LeaderboardEntry;
 import com.ugis.backend.points.dto.LeaderboardPage;
+import com.ugis.backend.support.AbstractIntegrationTest;
 
 /**
  * Roadmap 6.4 — that the standings SQL ranks, tiers and attributes correctly.
  *
- * <p>Every test is {@code @Transactional} and therefore rolled back. That is the
- * only honest way to exercise a leaderboard in a project that refuses seeded
- * data: the rows exist for the length of an assertion and never reach a board
- * anyone can see.
+ * <p>Every test inherits {@link AbstractIntegrationTest}'s transaction and is
+ * therefore rolled back. That is the only honest way to exercise a
+ * leaderboard in a project that refuses seeded data: the rows exist for the
+ * length of an assertion and never reach a board anyone can see.
  *
  * <p>Coordinates are real ward interior points, taken from the loaded boundary
  * set, so ward and zone attribution is exercised against the same
  * {@code ST_Contains} routing production uses rather than a stubbed ward id.
  */
-@SpringBootTest
-class LeaderboardQueryIntegrationTest {
+class LeaderboardQueryIntegrationTest extends AbstractIntegrationTest {
 
 	/** Interior points of wards in two genuinely different zones. */
 	private static final double ZONE_A_LAT = 12.947264;
@@ -46,11 +44,10 @@ class LeaderboardQueryIntegrationTest {
 	private void report(String phone, String name, double lat, double lng) {
 		complaints.create(new CreateComplaintRequest(
 				"A description long enough to satisfy the minimum length rule.",
-				IssueType.POTHOLE, lat, lng, "Test address", name, phone));
+				IssueType.POTHOLE, lat, lng, "Test address", null, name, phone));
 	}
 
 	@Test
-	@Transactional
 	void ranksByTotalPointsAndComputesTier() {
 		report("+919000001001", "Three Reports", ZONE_A_LAT, ZONE_A_LNG);
 		report("+919000001001", "Three Reports", ZONE_A_LAT, ZONE_A_LNG);
@@ -76,7 +73,6 @@ class LeaderboardQueryIntegrationTest {
 	}
 
 	@Test
-	@Transactional
 	void tiedScoresShareARank() {
 		report("+919000002001", "Tied One", ZONE_A_LAT, ZONE_A_LNG);
 		report("+919000002002", "Tied Two", ZONE_A_LAT, ZONE_A_LNG);
@@ -94,7 +90,6 @@ class LeaderboardQueryIntegrationTest {
 	 * separately on each board, and the sum only on the overall board.
 	 */
 	@Test
-	@Transactional
 	void zoneBoardCountsOnlyPointsEarnedInThatZone() {
 		report("+919000003001", "Split Across Zones", ZONE_A_LAT, ZONE_A_LNG);
 		report("+919000003001", "Split Across Zones", ZONE_A_LAT, ZONE_A_LNG);
@@ -112,7 +107,6 @@ class LeaderboardQueryIntegrationTest {
 	}
 
 	@Test
-	@Transactional
 	void paginationReportsTotalsAndMoreFlag() {
 		for (int i = 1; i <= 3; i++) {
 			report("+91900000400" + i, "Paged " + i, ZONE_A_LAT, ZONE_A_LNG);
@@ -127,7 +121,6 @@ class LeaderboardQueryIntegrationTest {
 	}
 
 	@Test
-	@Transactional
 	void unknownZoneIsAnEmptyBoardNotAnError() {
 		LeaderboardPage board = points.byZone("no-such-zone", 0, 20);
 

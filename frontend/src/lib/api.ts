@@ -71,6 +71,13 @@ export type CreateComplaintInput = {
   latitude: number;
   longitude: number;
   addressText?: string;
+  /**
+   * The street label the picker already reverse-geocoded for this point, used
+   * server-side as a fallback when `addressText` (the typed landmark) is
+   * blank — see `ComplaintService.resolveAddressText`. Never overrides a
+   * typed landmark.
+   */
+  geocodedAddress?: string;
   reporterName?: string;
   reporterPhone?: string;
 };

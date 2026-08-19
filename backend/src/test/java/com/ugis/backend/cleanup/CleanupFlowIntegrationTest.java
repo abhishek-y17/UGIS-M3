@@ -9,10 +9,8 @@ import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import com.ugis.backend.cleanup.dto.AcceptCleanupRequest;
@@ -29,6 +27,7 @@ import com.ugis.backend.points.PointsAction;
 import com.ugis.backend.points.PointsLedger;
 import com.ugis.backend.points.PointsLedgerRepository;
 import com.ugis.backend.storage.PhotoStorage;
+import com.ugis.backend.support.AbstractIntegrationTest;
 
 /**
  * Roadmap Phase 5 — the full cleanup loop: accept, submit proof, admin
@@ -36,14 +35,13 @@ import com.ugis.backend.storage.PhotoStorage;
  * stay true no matter what: nothing is awarded before verification, and
  * nothing is ever awarded to a typed name.
  *
- * <p>Runs against the real database, {@code @Transactional} and rolled back —
- * same discipline as {@code PointsAwardIntegrationTest}. {@link PhotoStorage}
- * is mocked so the test exercises status transitions and the ledger, not the
- * local-disk photo pipeline (which has no coverage yet — a separate, already
- * known gap, see docs/PROCESS.md).
+ * <p>Runs against the real database. Every test inherits
+ * {@link AbstractIntegrationTest}'s transaction, rolled back the moment it
+ * returns. {@link PhotoStorage} is mocked so the test exercises status
+ * transitions and the ledger, not the local-disk photo pipeline (which has no
+ * coverage yet — a separate, already known gap, see docs/PROCESS.md).
  */
-@SpringBootTest
-class CleanupFlowIntegrationTest {
+class CleanupFlowIntegrationTest extends AbstractIntegrationTest {
 
 	private static final double MG_ROAD_LAT = 12.9756;
 	private static final double MG_ROAD_LNG = 77.6068;
@@ -73,6 +71,7 @@ class CleanupFlowIntegrationTest {
 				MG_ROAD_LAT,
 				MG_ROAD_LNG,
 				"Test address",
+				null,
 				reporterPhone == null ? null : "Test Reporter",
 				reporterPhone);
 	}
@@ -100,7 +99,6 @@ class CleanupFlowIntegrationTest {
 	}
 
 	@Test
-	@Transactional
 	void fullLoop_acceptProofVerify_awardsOwnerAndReporterOnlyAtVerification() {
 		when(photoStorage.store(any())).thenReturn("/uploads/test/proof.jpg");
 
@@ -154,7 +152,6 @@ class CleanupFlowIntegrationTest {
 	}
 
 	@Test
-	@Transactional
 	void rejection_reopensTheComplaintAndAwardsNothing() {
 		when(photoStorage.store(any())).thenReturn("/uploads/test/proof.jpg");
 
@@ -176,7 +173,6 @@ class CleanupFlowIntegrationTest {
 	}
 
 	@Test
-	@Transactional
 	void aRejectedComplaintCanBeAcceptedAgain() {
 		when(photoStorage.store(any())).thenReturn("/uploads/test/proof.jpg");
 
@@ -198,7 +194,6 @@ class CleanupFlowIntegrationTest {
 	}
 
 	@Test
-	@Transactional
 	void aSecondOwnerCannotAcceptAnAlreadyLockedComplaint() {
 		ComplaintResponse report = complaintService.create(reportRequest(null));
 
@@ -212,7 +207,6 @@ class CleanupFlowIntegrationTest {
 	}
 
 	@Test
-	@Transactional
 	void selfResolution_isAllowedInV1_andPaysBothAwardsToTheSamePerson() {
 		when(photoStorage.store(any())).thenReturn("/uploads/test/proof.jpg");
 

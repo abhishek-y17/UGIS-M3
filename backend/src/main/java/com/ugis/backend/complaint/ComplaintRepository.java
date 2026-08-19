@@ -26,6 +26,42 @@ public interface ComplaintRepository extends JpaRepository<Complaint, UUID> {
 	Page<Complaint> findAllByStatus(ComplaintStatus status, Pageable pageable);
 
 	/**
+	 * 2.3.5 — reports in one ward. `wardId` is a plain column on `complaints`
+	 * (set by {@code ComplaintService.assignWard}), so this is an ordinary
+	 * derived query — no join needed, unlike {@link #findAllByZoneKey}.
+	 */
+	@EntityGraph(attributePaths = "photos")
+	Page<Complaint> findAllByWardId(UUID wardId, Pageable pageable);
+
+	/**
+	 * 2.3.5 — reports in one zone. Zone lives on {@code wards}, not
+	 * {@code complaints}, so this joins through {@code ward_id} — same
+	 * attribution and same {@code corporation_id || '-' || zone} key as
+	 * {@code PointsLedgerRepository.byZone}, for the reason documented there:
+	 * the bare zone code repeats across all five corporations.
+	 *
+	 * <p>Native, so {@code @EntityGraph} can't eager-fetch photos here the way
+	 * the derived queries above do — each returned complaint's photos load
+	 * lazily instead, one query apiece. Acceptable at this endpoint's page
+	 * size (capped at 100): a bounded handful of small extra queries, not
+	 * cause enough to hand-roll a JOIN FETCH over raw SQL for a rarely-used
+	 * filter.
+	 */
+	@Query(value = """
+			SELECT c.* FROM complaints c
+			JOIN wards w ON w.id = c.ward_id
+			WHERE w.corporation_id || '-' || w.zone = :zoneKey
+			ORDER BY c.created_at DESC
+			""",
+			countQuery = """
+			SELECT count(*) FROM complaints c
+			JOIN wards w ON w.id = c.ward_id
+			WHERE w.corporation_id || '-' || w.zone = :zoneKey
+			""",
+			nativeQuery = true)
+	Page<Complaint> findAllByZoneKey(@Param("zoneKey") String zoneKey, Pageable pageable);
+
+	/**
 	 * Everything inside a map viewport.
 	 *
 	 * {@code &&} is the PostGIS bounding-box overlap operator, which is what

@@ -24,7 +24,15 @@ export function ReportCard({ report }: { report: ComplaintSummary }) {
   return (
     <Link
       href={`/track/${report.trackingId}`}
-      className="group flex items-center gap-3.5 rounded-xl border border-border bg-surface p-3 transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/35 hover:shadow-[var(--shadow-card)]"
+      // `min-w-0`: this card is a CSS Grid item in RecentReports' list. A grid
+      // item's default automatic minimum width is its content's min-content
+      // size, not 0 — so a long address (real street names, or the "Ward N —
+      // Name, Zone" fallback, roadmap 1.4.5) could force the whole card wider
+      // than its track and overflow the page, even though the inner content
+      // div already has its own `min-w-0` for the flex truncation to work.
+      // Both are needed: one lets the text ellipsize, this one lets the card
+      // itself shrink to the track width in the first place.
+      className="group flex min-w-0 items-center gap-3.5 rounded-xl border border-border bg-surface p-3 transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/35 hover:shadow-[var(--shadow-card)]"
     >
       <div className="size-14 shrink-0 overflow-hidden rounded-lg bg-surface-muted">
         {report.thumbnailUrl ? (

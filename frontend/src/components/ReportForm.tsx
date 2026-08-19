@@ -9,6 +9,7 @@ import {
   uploadComplaintPhoto,
   type IssueType,
 } from "@/lib/api";
+import { peekPlace } from "@/lib/geo";
 import { ISSUE_LABELS } from "@/lib/format";
 import { AlertIcon, CheckIcon } from "./icons";
 import { LocationPicker, type Coords } from "./LocationPicker";
@@ -89,12 +90,20 @@ export function ReportForm() {
 
     try {
       setSubmitting({ phase: "creating" });
+      // The picker already reverse-geocoded this point for display; reusing
+      // that cached result here (rather than the backend making its own
+      // Nominatim call) is what lets the fallback be free of both latency and
+      // a race against geocoding still being in flight. `peekPlace` returns
+      // `undefined` if it never resolved — the backend's ward/zone fallback
+      // covers that case.
+      const geocoded = peekPlace(coords.latitude, coords.longitude);
       const created = await createComplaint({
         description: description.trim(),
         issueType,
         latitude: coords.latitude,
         longitude: coords.longitude,
         addressText: addressText.trim() || undefined,
+        geocodedAddress: geocoded?.label || undefined,
         reporterName: reporterName.trim() || undefined,
         reporterPhone: reporterPhone.trim() || undefined,
       });

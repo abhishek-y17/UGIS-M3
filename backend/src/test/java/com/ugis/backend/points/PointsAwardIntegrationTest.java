@@ -10,8 +10,8 @@ import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.ugis.backend.complaint.ComplaintRepository;
@@ -19,18 +19,18 @@ import com.ugis.backend.complaint.ComplaintService;
 import com.ugis.backend.complaint.IssueType;
 import com.ugis.backend.complaint.dto.ComplaintResponse;
 import com.ugis.backend.complaint.dto.CreateComplaintRequest;
+import com.ugis.backend.support.AbstractIntegrationTest;
 
 /**
  * Roadmap 6.3 — that filing a report awards points, exactly once, atomically.
  *
- * <p>Runs against the real database. Every test here is either {@code
- * @Transactional} (rolled back by the test framework) or ends in a rollback of
- * its own, so the suite leaves no rows behind — this project ships an empty
- * database on purpose, and a test that seeds it would be the first crack in
- * that.
+ * <p>Runs against the real database. Every test here is either transactional
+ * by inheriting {@link AbstractIntegrationTest} (rolled back by the test
+ * framework) or ends in a rollback of its own, so the suite leaves no rows
+ * behind — this project ships an empty database on purpose, and a test that
+ * seeded it would be the first crack in that.
  */
-@SpringBootTest
-class PointsAwardIntegrationTest {
+class PointsAwardIntegrationTest extends AbstractIntegrationTest {
 
 	/** Inside a real GBA ward, so the report routes rather than landing OUTSIDE. */
 	private static final double MG_ROAD_LAT = 12.9756;
@@ -55,12 +55,12 @@ class PointsAwardIntegrationTest {
 				MG_ROAD_LAT,
 				MG_ROAD_LNG,
 				"Test address",
+				null,
 				phone == null ? null : "Test Reporter",
 				phone);
 	}
 
 	@Test
-	@Transactional
 	void identifiedReportWritesExactlyOneAward() {
 		ComplaintResponse created = complaintService.create(request("+919000000001"));
 
@@ -79,7 +79,6 @@ class PointsAwardIntegrationTest {
 	}
 
 	@Test
-	@Transactional
 	void anonymousReportAwardsNothing() {
 		long before = ledger.count();
 
@@ -93,7 +92,6 @@ class PointsAwardIntegrationTest {
 	}
 
 	@Test
-	@Transactional
 	void awardCarriesTheDefinedValue() {
 		assertThat(PointsAction.REPORT_SUBMITTED.points()).isEqualTo(10);
 		assertThat(PointsAction.REPORT_SUBMITTED.isLive()).isTrue();
@@ -111,12 +109,15 @@ class PointsAwardIntegrationTest {
 	/**
 	 * The atomicity requirement, tested from the side that can actually fail.
 	 *
-	 * <p>Deliberately not {@code @Transactional}: the framework's automatic
-	 * rollback would hide whether the application rolled back on its own. The
-	 * ledger insert is forced to throw, and the complaint must not survive it —
-	 * a report that saved while its award did not would leave the ledger a
-	 * permanently incomplete record of what happened, with no way to tell which
-	 * reports were missed.
+	 * <p>Deliberately opts out of {@link AbstractIntegrationTest}'s
+	 * transaction with {@code Propagation.NOT_SUPPORTED}: the framework's
+	 * automatic rollback would hide whether the application rolled back on its
+	 * own. The ledger insert is forced to throw, and the complaint must not
+	 * survive it — a report that saved while its award did not would leave the
+	 * ledger a permanently incomplete record of what happened, with no way to
+	 * tell which reports were missed. Because nothing rolls this one back
+	 * automatically, the assertions below are also the proof that it leaves no
+	 * residue: they fail if either table gained a row.
 	 */
 	// Unlike the generics false positive fixed in PointsService, this one is
 	// real: ArgumentMatchers.any(Class) returns Primitives.defaultValue(...),
@@ -131,6 +132,7 @@ class PointsAwardIntegrationTest {
 	// available.
 	@SuppressWarnings("null")
 	@Test
+	@Transactional(propagation = Propagation.NOT_SUPPORTED)
 	void aFailedAwardRollsBackTheReport() {
 		long complaintsBefore = complaints.count();
 		long ledgerBefore = ledger.count();

@@ -22,10 +22,12 @@ public class WebConfig implements WebMvcConfigurer {
 
 	private final StorageProperties storage;
 	private final AdminProperties admin;
+	private final CorsProperties cors;
 
-	public WebConfig(StorageProperties storage, AdminProperties admin) {
+	public WebConfig(StorageProperties storage, AdminProperties admin, CorsProperties cors) {
 		this.storage = storage;
 		this.admin = admin;
+		this.cors = cors;
 	}
 
 	/** Every admin endpoint sits behind the shared-key gate — see {@link AdminKeyInterceptor}. */
@@ -38,26 +40,22 @@ public class WebConfig implements WebMvcConfigurer {
 	 * The app itself no longer needs CORS — the frontend proxies /api and
 	 * /uploads through its own origin. These patterns exist so the API stays
 	 * callable directly from a browser during development, including from a
-	 * phone on the same network.
-	 *
-	 * Patterns, not origins, because a LAN address isn't known ahead of time.
-	 * Must be narrowed before deploy.
+	 * phone on the same network. See {@link CorsProperties} for how to
+	 * override them — must be narrowed before deploy.
 	 */
+	// JDT cannot prove the elements of a plain List<String>.toArray() are
+	// non-null even though nothing here ever adds one — same class of false
+	// positive as D-54; method-level suppression is the narrowest scope
+	// available since a single local declaration can't carry the annotation.
+	@SuppressWarnings("null")
 	@Override
 	public void addCorsMappings(@NonNull CorsRegistry registry) {
-		String[] devOrigins = {
-				"http://localhost:[*]",
-				"http://127.0.0.1:[*]",
-				"http://192.168.*.*:[*]",
-				"http://10.*.*.*:[*]",
-				"http://172.16.*.*:[*]",
-				"http://172.20.*.*:[*]",
-		};
+		String[] origins = cors.allowedOriginPatterns().toArray(new String[0]);
 		registry.addMapping("/api/**")
-				.allowedOriginPatterns(devOrigins)
+				.allowedOriginPatterns(origins)
 				.allowedMethods("GET", "POST", "PUT", "PATCH", "DELETE");
 		registry.addMapping("/uploads/**")
-				.allowedOriginPatterns(devOrigins)
+				.allowedOriginPatterns(origins)
 				.allowedMethods("GET");
 	}
 

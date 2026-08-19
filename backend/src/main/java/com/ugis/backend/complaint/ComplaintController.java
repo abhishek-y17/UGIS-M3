@@ -2,6 +2,7 @@ package com.ugis.backend.complaint;
 
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -156,10 +157,21 @@ public class ComplaintController {
 		return service.statusCounts();
 	}
 
-	/** 1.2.7 — list reports, newest first. Includes lat/lng for the map. */
+	/**
+	 * 1.2.7 / 2.3.5 — list reports, newest first. Includes lat/lng for the map.
+	 *
+	 * <p>{@code wardId} and {@code zoneKey} scope the list to one ward or zone —
+	 * {@code wardId} wins if both are given. An unrecognised value of either
+	 * matches nothing rather than erroring, same as the leaderboard's
+	 * unknown-zone handling; a malformed {@code wardId} (not a UUID) is caught
+	 * by Spring's own parameter binding and reported as a 400, same as every
+	 * other typed query parameter on this controller.
+	 */
 	@GetMapping
 	public Map<String, Object> list(
 			@RequestParam(required = false) ComplaintStatus status,
+			@RequestParam(required = false) UUID wardId,
+			@RequestParam(required = false) String zoneKey,
 			@RequestParam(defaultValue = "0") int page,
 			@RequestParam(defaultValue = "20") int size) {
 
@@ -168,7 +180,7 @@ public class ComplaintController {
 				Math.clamp(size, 1, MAX_PAGE_SIZE),
 				Sort.by(Sort.Direction.DESC, "createdAt"));
 
-		Page<ComplaintSummary> result = service.list(status, pageable);
+		Page<ComplaintSummary> result = service.list(status, wardId, zoneKey, pageable);
 		List<ComplaintSummary> items = result.getContent();
 
 		return Map.of(

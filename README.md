@@ -159,7 +159,7 @@ Base URL `http://localhost:8080` when calling the backend directly.
 | `GET` | `/api/health` | liveness check |
 | `POST` | `/api/complaints` | create a report → returns tracking ID |
 | `GET` | `/api/complaints/{trackingId}` | fetch one report (case-insensitive) |
-| `GET` | `/api/complaints` | list reports, paged, newest first |
+| `GET` | `/api/complaints` | list reports, paged, newest first — optional `status`, `wardId`, or `zoneKey` |
 | `POST` | `/api/complaints/{trackingId}/photo` | attach a photo (multipart `file`) |
 | `GET` | `/api/complaints/geojson` | map data as GeoJSON, optional bbox |
 | `GET` | `/api/complaints/hotspots` | DBSCAN hotspots as GeoJSON |
@@ -181,6 +181,11 @@ count as neighbours) and `minReports` (default 3 — the smallest group worth th
 name). `nearby` requires `lat` and `lng` and takes `radiusMeters` (default 250).
 Out-of-range values are clamped rather than rejected; missing or unparseable
 ones return 400 naming the parameter.
+
+The list endpoint's `wardId` (a ward's internal UUID) wins over `zoneKey` (a
+`corporationId-zone` string, e.g. `1-Zone1` — same key the leaderboard uses)
+if both are given; an unrecognised value of either simply matches nothing, an
+empty page rather than an error.
 
 Create a report:
 
@@ -423,6 +428,22 @@ lat/lng at the database boundary.
 Schema changes go in new `backend/src/main/resources/db/migration/V*.sql` files.
 Never edit a migration that has already run.
 
+## Configuration for deployment
+
+Local dev needs no setup — every value below has a working local default
+baked in. Before deploying, override via real environment variables (see
+`backend/.env.example`, which documents the names but is not auto-loaded —
+Spring Boot reads these as OS environment variables directly):
+
+| Variable | Overrides | Local default |
+|---|---|---|
+| `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` | the database connection | `ugis`/`ugis`/`ugis`, matching `docker-compose.yml` |
+| `ADMIN_KEY` | the `X-Admin-Key` cleanup-verification gate | `local-dev-admin-key` |
+| `CORS_ALLOWED_ORIGINS` | comma-separated origins allowed to call the API directly | every private LAN range plus localhost |
+
+`ADMIN_KEY` is a shared secret, not a login — there is no auth system yet
+(Phase 7). See "Community cleanup" above.
+
 ## Routes
 
 | Route | What it does |
@@ -444,12 +465,12 @@ a real HTTP 404, not a 200 with an error page.
 ## Testing
 
 ```bash
-cd frontend && npm run test:e2e     # 156 runs, real browser
-cd backend  && ./mvnw test          # 15 integration tests, real database
+cd frontend && npm run test:e2e     # 158 runs, real browser
+cd backend  && ./mvnw test          # 20 integration tests, real database
 ```
 
-**End to end:** 78 Playwright tests across Desktop Chrome and a Pixel 7
-viewport (156 runs), covering the full report → track loop with mocked
+**End to end:** 79 Playwright tests across Desktop Chrome and a Pixel 7
+viewport (158 runs), covering the full report → track loop with mocked
 geolocation, validation, routing, 404 handling, back navigation, theme
 switching, the photo picker, the map, the location picker, the leaderboard, the
 mobile bottom nav's centred Report tab, and the PWA manifest — plus overflow
@@ -457,15 +478,27 @@ checks at 390 / 820 / 1440 / 1920 px and a 360 px header check. Tests fail on
 any console error, page error, or failed network request, not just on missing
 text.
 
+One of those end-to-end tests attaches a real fixture photo and follows it
+capture → upload → compress → store → serve → display, asserting the browser
+actually decoded the image the backend served (`naturalWidth > 0`), not just
+that some URL got saved — the photo pipeline had no automated coverage before
+it, and finding it caught a real bug (D-68 in docs/PROCESS.md): long address
+text could push a report card wider than its grid track and overflow the page
+at narrow widths, fixed with one `min-w-0`.
+
 **Backend:** `@SpringBootTest` against the real database, covering points
-awarding, the leaderboard SQL, and the full cleanup loop (accept → proof →
+awarding, the leaderboard SQL, the full cleanup loop (accept → proof →
 admin verify/reject, points landing only on verification and only on the
-owner + reporter, never on a typed participant name). Every test is
-transactional and rolls back, so the suite leaves no rows behind — this
-project ships an empty database on purpose, and a test that seeded it would
-be the first crack in that. The cleanup loop was also verified once live,
-through the real HTTP endpoints with throwaway data immediately deleted
-afterward — see docs/PROCESS.md.
+owner + reporter, never on a typed participant name), and the addressText
+fallback chain (typed landmark → geocoded street name → ward/zone label).
+Every test extends a shared `AbstractIntegrationTest` base that wraps it in a
+transaction the test framework rolls back — the fix for a real earlier
+incident where verification ran directly against the dev database with no
+rollback and deleted real reports. The one test that needs to observe the
+app's *own* rollback behaviour opts out explicitly rather than silently
+skipping the pattern. The cleanup loop was also verified once live, through
+the real HTTP endpoints with throwaway data immediately deleted afterward —
+see docs/PROCESS.md.
 
 One theme test runs with **JavaScript disabled entirely**, which is the only
 way to prove the sun/moon icon is chosen by CSS rather than after hydration.
@@ -477,20 +510,19 @@ serving tiles with HTTP 200 — a pixel check would pass a blank map.
 
 ## Status
 
-Roadmap **Phase 1 and Phase 2 are essentially complete**, the **Phase 6
-leaderboard foundation** is in, and **Phase 5's cleanup flow shipped as v1**:
-schema, REST API, photo upload, the report → track UI, the live map with
-clustering, type-coded pins, zone and ward overlays, GBA ward boundaries with
-`ST_Contains` routing, DBSCAN hotspot detection, a location picker with
-reverse geocoding, the community cleanup loop (accept → proof → admin verify),
-and the points ledger with overall / zone / ward standings — now actually
-earning points from resolved cleanups, not just filed reports. Installable as
-a PWA.
+Roadmap **Phase 1 and Phase 2 are complete**, the **Phase 6 leaderboard
+foundation** is in, and **Phase 5's cleanup flow shipped as v1**: schema, REST
+API, photo upload, the report → track UI, the live map with clustering,
+type-coded pins, zone and ward overlays, GBA ward boundaries with
+`ST_Contains` routing and a ward/zone complaint filter, DBSCAN hotspot
+detection, a location picker with reverse geocoding whose result now also
+fills in the report's address when no landmark is typed, the community
+cleanup loop (accept → proof → admin verify), and the points ledger with
+overall / zone / ward standings — now actually earning points from resolved
+cleanups, not just filed reports. Installable as a PWA.
 
-Two sub-tasks are outstanding in otherwise finished phases: **Redis (0.1.4)**
-was never installed — nothing needs it, and the leaderboard was built on SQL
-deliberately — and **the ward-filtered complaints endpoint (2.3.5)** does not
-exist, though the `ward_id` FK and index do.
+**Redis (0.1.4)** was never installed — nothing needs it, and the leaderboard
+was built on SQL deliberately (D-56).
 
 The DBSCAN hotspot endpoints (`/api/complaints/hotspots`, `/nearby`) are built
 and tested but **not shown on the map** — the overlay was pulled for now

@@ -383,6 +383,63 @@ test.describe("full report → track loop", () => {
     expect(problems, problems.join("\n")).toEqual([]);
   });
 
+  /**
+   * The photo pipeline had zero automated coverage until this test: capture,
+   * upload, compress, store and serve were only ever checked by hand (see
+   * docs/PROCESS.md). That mattered because the storage backend is scheduled
+   * to move from local disk to R2 — this is the regression net for that swap.
+   *
+   * Uses a real, decodable JPEG fixture rather than a stub buffer, so the
+   * assertion is that the backend's actual compress/store path produced a
+   * file the browser can decode — not just that some URL got saved.
+   */
+  test("attaches a photo, and it survives capture → upload → compress → store → serve → display", async ({
+    page,
+  }) => {
+    const problems = trackPageProblems(page);
+
+    await page.goto("/report");
+    await expect(page.getByText("Location captured")).toBeVisible();
+
+    await page.getByRole("button", { name: "Pothole" }).click();
+
+    const description =
+      "End-to-end test report: photo pipeline check, a pothole with a photo attached.";
+    await page.getByLabel("Describe the issue").fill(description);
+
+    await page
+      .locator("#photo-gallery")
+      .setInputFiles("e2e/fixtures/issue-photo.jpg");
+    await expect(page.getByAltText("The photo you selected")).toBeVisible();
+
+    await page.getByRole("button", { name: "Submit report" }).click();
+
+    // The photo uploads as a second step after the report itself is created.
+    // The `$`-anchored pattern only matches the clean success URL — a failed
+    // upload redirects with `?photo=failed` instead, which would time this
+    // out rather than silently pass.
+    await page.waitForURL(/\/report\/submitted\/BLR-[0-9A-Z]{6}$/, {
+      timeout: 15_000,
+    });
+
+    const trackingId = page.url().split("/").pop()!;
+    expect(trackingId).toMatch(/^BLR-[0-9A-Z]{6}$/);
+
+    await page.goto(`/track/${trackingId}`);
+
+    // Visible alone would pass for a broken image too — a decoded natural
+    // size is what proves the backend actually served real image bytes.
+    const photo = page.getByAltText("Photo submitted with this report");
+    await expect(photo).toBeVisible();
+    await expect(photo).toHaveJSProperty("complete", true);
+    const naturalWidth = await photo.evaluate(
+      (img: HTMLImageElement) => img.naturalWidth,
+    );
+    expect(naturalWidth).toBeGreaterThan(0);
+
+    expect(problems, problems.join("\n")).toEqual([]);
+  });
+
   test("blocks submission when the description is too short", async ({
     page,
   }) => {
@@ -1579,7 +1636,11 @@ test.describe("responsive layout", () => {
       await page.setViewportSize({ width, height });
 
       for (const path of ["/", "/report", "/track", "/profile"]) {
-        await page.goto(path);
+        // `/` streams its recent-reports list in behind a Suspense boundary;
+        // the default "load" wait can resolve before that content (and its
+        // final layout) has arrived, which would measure the fallback
+        // skeleton's geometry instead of the real page's.
+        await page.goto(path, { waitUntil: "networkidle" });
         const overflow = await page.evaluate(() => {
           const doc = document.documentElement;
           return doc.scrollWidth - doc.clientWidth;
@@ -1628,7 +1689,10 @@ test.describe("responsive layout", () => {
     // logo plus the theme and profile controls — still the row most likely to
     // wrap first on a narrow phone.
     await page.setViewportSize({ width: 360, height: 640 });
-    await page.goto("/");
+    // See the overflow test above: `/` streams recent reports in behind
+    // Suspense, and the default "load" wait can resolve before that content
+    // has settled into its final layout.
+    await page.goto("/", { waitUntil: "networkidle" });
 
     const nav = page.getByRole("navigation", { name: "Site" });
     const box = await nav.boundingBox();

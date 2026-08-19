@@ -34,6 +34,18 @@ public record CreateComplaintRequest(
 		@Size(max = 500, message = "Address is too long")
 		String addressText,
 
+		/**
+		 * The street label the picker already resolved for this point via
+		 * reverse geocoding, sent along as a convenience so the backend doesn't
+		 * need a second, blocking Nominatim call at submission time. Used only
+		 * when {@code addressText} is blank — see
+		 * {@code ComplaintService#resolveAddressText}. Freeform and unverified,
+		 * same trust level as {@code addressText} itself; the backend never acts
+		 * on it beyond storing it as the address.
+		 */
+		@Size(max = 500, message = "Address is too long")
+		String geocodedAddress,
+
 		@Size(max = 120, message = "Name is too long")
 		String reporterName,
 

@@ -3,6 +3,7 @@ package com.ugis.backend.complaint;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 import org.locationtech.jts.geom.Coordinate;
 import org.locationtech.jts.geom.GeometryFactory;
@@ -78,9 +79,11 @@ public class ComplaintService {
 		complaint.setDescription(request.description().trim());
 		complaint.setIssueType(request.issueType() == null ? IssueType.OTHER : request.issueType());
 		complaint.setLocation(point(request.longitude(), request.latitude()));
-		complaint.setAddressText(blankToNull(request.addressText()));
 		complaint.setUser(resolveReporter(request));
 		assignWard(complaint, request.longitude(), request.latitude());
+		// Needs wardId, so this runs after assignWard — the ward fallback below
+		// reads it straight off the entity.
+		complaint.setAddressText(resolveAddressText(request, complaint));
 
 		Complaint saved = complaints.save(complaint);
 
@@ -129,6 +132,43 @@ public class ComplaintService {
 		}
 	}
 
+	/**
+	 * 1.4.5 — a resolved location must never produce an empty address.
+	 *
+	 * <p>The reporter's typed landmark always wins. When it's blank, falls back
+	 * to the street name the picker already reverse-geocoded (sent along as
+	 * {@code geocodedAddress} — see that field's javadoc for why this doesn't
+	 * make its own Nominatim call), and when that's unavailable too, to the
+	 * ward/zone label for wherever the point routed. The ward fallback needs no
+	 * network call and cannot race: {@code assignWard} has already run by the
+	 * time this is called, so {@code complaint.getWardId()} is final.
+	 *
+	 * <p>Only genuinely returns null when nothing resolved at all — a point
+	 * outside every ward with no geocoded name, same as today.
+	 */
+	private String resolveAddressText(CreateComplaintRequest request, Complaint complaint) {
+		String typed = blankToNull(request.addressText());
+		if (typed != null) {
+			return typed;
+		}
+
+		String geocoded = blankToNull(request.geocodedAddress());
+		if (geocoded != null) {
+			return geocoded;
+		}
+
+		return wardZoneLabel(complaint.getWardId());
+	}
+
+	private String wardZoneLabel(UUID wardId) {
+		if (wardId == null) {
+			return null;
+		}
+		return wards.findById(wardId)
+				.map(w -> "Ward %s — %s, %s".formatted(w.getWardId(), w.getWardName(), w.getZoneName()))
+				.orElse(null);
+	}
+
 	@Transactional(readOnly = true)
 	public ComplaintResponse findByTrackingId(String trackingId) {
 		return complaints.findByTrackingId(trackingId.trim().toUpperCase())
@@ -137,11 +177,36 @@ public class ComplaintService {
 						"No report found with tracking ID " + trackingId));
 	}
 
+	/**
+	 * 2.3.5 — the list endpoint, optionally scoped to a ward or a zone.
+	 *
+	 * <p>{@code wardId} wins if both are supplied, matching
+	 * {@code LeaderboardController}'s own tie-break for the same pair of
+	 * parameters. Either one takes priority over {@code status}: this is a
+	 * "what's happening in this area" view first, not a combinable filter
+	 * matrix — an unknown ward or zone key simply matches nothing, the same
+	 * honest-empty-result handling as the leaderboard's unknown-zone case,
+	 * not an error.
+	 */
 	@Transactional(readOnly = true)
-	public Page<ComplaintSummary> list(ComplaintStatus status, Pageable pageable) {
-		Page<Complaint> page = (status == null)
-				? complaints.findAllBy(pageable)
-				: complaints.findAllByStatus(status, pageable);
+	public Page<ComplaintSummary> list(
+			ComplaintStatus status, UUID wardId, String zoneKey, Pageable pageable) {
+		Page<Complaint> page;
+		if (wardId != null) {
+			page = complaints.findAllByWardId(wardId, pageable);
+		} else if (zoneKey != null) {
+			// Native query, so Spring Data can't translate a Sort's JPA property
+			// name ("createdAt") to its column ("created_at") the way it does for
+			// derived/JPQL queries above — appending it verbatim breaks the SQL.
+			// The native query already carries its own ORDER BY, so page/size is
+			// all it needs from here.
+			Pageable unsorted = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize());
+			page = complaints.findAllByZoneKey(zoneKey, unsorted);
+		} else if (status == null) {
+			page = complaints.findAllBy(pageable);
+		} else {
+			page = complaints.findAllByStatus(status, pageable);
+		}
 		return page.map(ComplaintSummary::from);
 	}
 
