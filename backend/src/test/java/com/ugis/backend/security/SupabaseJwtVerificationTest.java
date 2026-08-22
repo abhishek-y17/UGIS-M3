@@ -113,7 +113,7 @@ class SupabaseJwtVerificationTest {
 	 */
 	@AfterEach
 	void deleteAnyAccountThisTestCreated() {
-		users.findBySupabaseUid(TEST_SUBJECT).ifPresent(users::delete);
+		users.findBySupabaseUid(TEST_SUBJECT).ifPresent(account -> users.delete(account));
 	}
 
 	@Test

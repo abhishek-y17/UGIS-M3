@@ -10,6 +10,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -329,7 +330,7 @@ class EndpointAccessIntegrationTest {
 				""";
 		ResponseEntity<String> created = post("/api/complaints", reporterToken, reportBody);
 		assertThat(created.getStatusCode()).isEqualTo(HttpStatus.CREATED);
-		String trackingId = extractTrackingId(created.getBody());
+		String trackingId = extractTrackingId(Objects.requireNonNull(created.getBody()));
 		createdComplaintTrackingIds.add(trackingId);
 
 		UUID adminSubject = UUID.randomUUID();

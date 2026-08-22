@@ -79,7 +79,7 @@ class ComplaintListFilterIntegrationTest extends AbstractIntegrationTest {
 
 		Page<ComplaintSummary> page = complaintService.list(null, wardAId, null, pageable());
 
-		assertThat(page.getContent()).extracting(ComplaintSummary::trackingId)
+		assertThat(page.getContent()).extracting(c -> c.trackingId())
 				.contains(inWardA.trackingId());
 		assertThat(page.getContent()).allSatisfy(c ->
 				assertThat(c.latitude()).isCloseTo(ZONE_A_LAT, org.assertj.core.data.Offset.offset(0.01)));
@@ -97,10 +97,10 @@ class ComplaintListFilterIntegrationTest extends AbstractIntegrationTest {
 		Page<ComplaintSummary> zoneAPage = complaintService.list(null, null, ZONE_A_KEY, pageable());
 		Page<ComplaintSummary> zoneBPage = complaintService.list(null, null, ZONE_B_KEY, pageable());
 
-		assertThat(zoneAPage.getContent()).extracting(ComplaintSummary::trackingId)
+		assertThat(zoneAPage.getContent()).extracting(c -> c.trackingId())
 				.contains(inZoneA.trackingId())
 				.doesNotContain(inZoneB.trackingId());
-		assertThat(zoneBPage.getContent()).extracting(ComplaintSummary::trackingId)
+		assertThat(zoneBPage.getContent()).extracting(c -> c.trackingId())
 				.contains(inZoneB.trackingId())
 				.doesNotContain(inZoneA.trackingId());
 	}
@@ -118,7 +118,7 @@ class ComplaintListFilterIntegrationTest extends AbstractIntegrationTest {
 		// must not suppress zone A's report.
 		Page<ComplaintSummary> page = complaintService.list(null, wardAId, ZONE_B_KEY, pageable());
 
-		assertThat(page.getContent()).extracting(ComplaintSummary::trackingId)
+		assertThat(page.getContent()).extracting(c -> c.trackingId())
 				.contains(inWardA.trackingId());
 	}
 

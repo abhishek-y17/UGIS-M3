@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
@@ -111,7 +112,11 @@ class CleanupFlowIntegrationTest extends AbstractIntegrationTest {
 		when(photoStorage.store(any())).thenReturn("/uploads/test/proof.jpg");
 
 		ComplaintResponse report = complaintService.create(reportRequest(), TestJwts.newUser());
-		UUID complaintId = complaints.findByTrackingId(report.trackingId()).orElseThrow().getId();
+		// requireNonNull: the entity was just loaded from the database by this
+		// exact tracking id, so its generated id genuinely cannot be null here —
+		// only Lombok's plain getter can't say so statically.
+		UUID complaintId = Objects.requireNonNull(
+				complaints.findByTrackingId(report.trackingId()).orElseThrow().getId());
 
 		Jwt ownerJwt = owner("Test Owner");
 
@@ -135,7 +140,8 @@ class CleanupFlowIntegrationTest extends AbstractIntegrationTest {
 		Cleanup cleanup = cleanups.findFirstByComplaint_IdOrderByAcceptedAtDesc(complaintId).orElseThrow();
 
 		// Verify: the only step that resolves the complaint and touches the ledger.
-		AdminCleanupSummary verified = cleanupService.verify(cleanup.getId(), TestJwts.newUser());
+		AdminCleanupSummary verified = cleanupService.verify(
+				Objects.requireNonNull(cleanup.getId()), TestJwts.newUser());
 		assertThat(verified.proofPhotoUrl()).isEqualTo("/uploads/test/proof.jpg");
 
 		Complaint resolved = complaints.findById(complaintId).orElseThrow();
@@ -158,7 +164,7 @@ class CleanupFlowIntegrationTest extends AbstractIntegrationTest {
 
 		// Never to a name — nothing in the ledger references "Alice" or "Bob" in
 		// any form; the only two userIds that appear are real accounts.
-		assertThat(awards).extracting(PointsLedger::getUserId)
+		assertThat(awards).extracting(a -> a.getUserId())
 				.containsExactlyInAnyOrder(cleanup.getOwner().getId(), resolved.getUser().getId());
 	}
 
@@ -167,18 +173,20 @@ class CleanupFlowIntegrationTest extends AbstractIntegrationTest {
 		when(photoStorage.store(any())).thenReturn("/uploads/test/proof.jpg");
 
 		ComplaintResponse report = complaintService.create(reportRequest(), TestJwts.newUser());
-		UUID complaintId = complaints.findByTrackingId(report.trackingId()).orElseThrow().getId();
+		UUID complaintId = Objects.requireNonNull(
+				complaints.findByTrackingId(report.trackingId()).orElseThrow().getId());
 
 		Jwt ownerJwt = owner("Test Owner");
 		cleanupService.accept(report.trackingId(), new AcceptCleanupRequest(null), ownerJwt);
 		cleanupService.submitProof(report.trackingId(), ownerJwt, fakeProofPhoto(), null);
 		Cleanup cleanup = cleanups.findFirstByComplaint_IdOrderByAcceptedAtDesc(complaintId).orElseThrow();
+		UUID cleanupId = Objects.requireNonNull(cleanup.getId());
 
-		cleanupService.reject(cleanup.getId());
+		cleanupService.reject(cleanupId);
 
 		assertThat(complaints.findById(complaintId).orElseThrow().getStatus())
 				.isEqualTo(ComplaintStatus.REPORTED);
-		assertThat(cleanups.findById(cleanup.getId()).orElseThrow().getStatus())
+		assertThat(cleanups.findById(cleanupId).orElseThrow().getStatus())
 				.isEqualTo(CleanupStatus.REJECTED);
 		assertThat(resolutionAwardsFor(complaintId)).isEmpty();
 	}
@@ -193,9 +201,10 @@ class CleanupFlowIntegrationTest extends AbstractIntegrationTest {
 		Jwt firstOwner = owner("First Owner");
 		cleanupService.accept(trackingId, new AcceptCleanupRequest(null), firstOwner);
 		cleanupService.submitProof(trackingId, firstOwner, fakeProofPhoto(), null);
-		UUID complaintId = complaints.findByTrackingId(trackingId).orElseThrow().getId();
+		UUID complaintId = Objects.requireNonNull(
+				complaints.findByTrackingId(trackingId).orElseThrow().getId());
 		Cleanup first = cleanups.findFirstByComplaint_IdOrderByAcceptedAtDesc(complaintId).orElseThrow();
-		cleanupService.reject(first.getId());
+		cleanupService.reject(Objects.requireNonNull(first.getId()));
 
 		// A second owner can now lock the same, reopened complaint.
 		CleanupInfo second = cleanupService.accept(
@@ -222,19 +231,20 @@ class CleanupFlowIntegrationTest extends AbstractIntegrationTest {
 
 		Jwt reporter = owner("Test Reporter");
 		ComplaintResponse report = complaintService.create(reportRequest(), reporter);
-		UUID complaintId = complaints.findByTrackingId(report.trackingId()).orElseThrow().getId();
+		UUID complaintId = Objects.requireNonNull(
+				complaints.findByTrackingId(report.trackingId()).orElseThrow().getId());
 
 		// The reporter locks and cleans their own report — same JWT both times.
 		cleanupService.accept(report.trackingId(), new AcceptCleanupRequest(null), reporter);
 		cleanupService.submitProof(report.trackingId(), reporter, fakeProofPhoto(), null);
 		Cleanup cleanup = cleanups.findFirstByComplaint_IdOrderByAcceptedAtDesc(complaintId).orElseThrow();
 
-		cleanupService.verify(cleanup.getId(), TestJwts.newUser());
+		cleanupService.verify(Objects.requireNonNull(cleanup.getId()), TestJwts.newUser());
 
 		List<PointsLedger> awards = resolutionAwardsFor(complaintId);
 		assertThat(awards).hasSize(2);
 		assertThat(awards).allMatch(a -> a.getUserId().equals(cleanup.getOwner().getId()));
-		assertThat(awards).extracting(PointsLedger::getPoints)
+		assertThat(awards).extracting(a -> a.getPoints())
 				.containsExactlyInAnyOrder(
 						PointsAction.ISSUE_RESOLVED.points(),
 						PointsAction.OWN_REPORT_RESOLVED.points());

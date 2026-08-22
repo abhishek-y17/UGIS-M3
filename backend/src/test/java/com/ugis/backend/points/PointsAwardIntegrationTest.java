@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
@@ -64,7 +65,8 @@ class PointsAwardIntegrationTest extends AbstractIntegrationTest {
 	void reportWritesExactlyOneAward() {
 		ComplaintResponse created = complaintService.create(request(), TestJwts.newUser());
 
-		UUID complaintId = complaints.findByTrackingId(created.trackingId()).orElseThrow().getId();
+		UUID complaintId = Objects.requireNonNull(
+				complaints.findByTrackingId(created.trackingId()).orElseThrow().getId());
 		List<PointsLedger> rows = ledger.findAll().stream()
 				.filter(row -> complaintId.equals(row.getRelatedComplaintId()))
 				.toList();

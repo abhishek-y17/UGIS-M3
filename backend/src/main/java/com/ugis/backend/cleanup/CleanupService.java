@@ -2,6 +2,7 @@ package com.ugis.backend.cleanup;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -110,7 +111,8 @@ public class CleanupService {
 	@Transactional
 	public CleanupInfo submitProof(String trackingId, Jwt jwt, MultipartFile file, String participantNames) {
 		Complaint complaint = findComplaint(trackingId);
-		Cleanup cleanup = cleanups.findFirstByComplaint_IdAndStatusIn(complaint.getId(), ACTIVE_STATUSES)
+		Cleanup cleanup = cleanups
+				.findFirstByComplaint_IdAndStatusIn(Objects.requireNonNull(complaint.getId()), ACTIVE_STATUSES)
 				.orElseThrow(() -> new ConflictException("This report has no active cleanup to submit proof for"));
 
 		if (cleanup.getStatus() != CleanupStatus.ACCEPTED) {
