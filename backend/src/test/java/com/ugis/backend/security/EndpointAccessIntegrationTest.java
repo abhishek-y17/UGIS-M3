@@ -28,6 +28,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.lang.NonNull;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
@@ -144,7 +145,7 @@ class EndpointAccessIntegrationTest {
 		// itself created. No TRUNCATE anywhere — see the V5 incident in
 		// docs/PROCESS.md for why that rule is now permanent.
 		for (UUID id : createdLedgerIds) {
-			ledger.findById(id).ifPresent(ledger::delete);
+			ledger.findById(id).ifPresent(row -> ledger.delete(Objects.requireNonNull(row)));
 		}
 		createdLedgerIds.clear();
 		for (String trackingId : createdComplaintTrackingIds) {
@@ -399,6 +400,10 @@ class EndpointAccessIntegrationTest {
 		return matcher.group(1);
 	}
 
+	// @NonNull because this always constructs and returns a fresh HttpHeaders —
+	// never null — which is what lets callers hand it straight to HttpEntity's
+	// constructor without an intermediate null check.
+	@NonNull
 	private static HttpHeaders headers(String token) {
 		HttpHeaders headers = new HttpHeaders();
 		if (token != null) {

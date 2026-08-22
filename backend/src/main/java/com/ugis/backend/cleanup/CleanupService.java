@@ -173,17 +173,18 @@ public class CleanupService {
 
 		cleanup.setStatus(CleanupStatus.VERIFIED);
 		cleanup.setVerifiedAt(Instant.now());
-		cleanup.setVerifiedBy(accounts.findOrCreate(jwt).getId());
+		cleanup.setVerifiedBy(Objects.requireNonNull(accounts.findOrCreate(jwt).getId()));
 		cleanups.save(cleanup);
 
 		Complaint complaint = cleanup.getComplaint();
 		complaint.setStatus(ComplaintStatus.RESOLVED);
 		complaints.save(complaint);
 
-		points.awardIssueResolved(cleanup.getOwner().getId(), complaint.getId());
+		points.awardIssueResolved(
+				Objects.requireNonNull(cleanup.getOwner().getId()), Objects.requireNonNull(complaint.getId()));
 		points.awardOwnReportResolved(
 				complaint.getUser() == null ? null : complaint.getUser().getId(),
-				complaint.getId());
+				Objects.requireNonNull(complaint.getId()));
 
 		log.info("Cleanup {} verified for complaint {}", cleanupId, complaint.getTrackingId());
 		return AdminCleanupSummary.from(cleanup);
@@ -213,13 +214,13 @@ public class CleanupService {
 	public Optional<CleanupInfo> current(String trackingId) {
 		Complaint complaint = findComplaint(trackingId);
 		return cleanups.findFirstByComplaint_IdOrderByAcceptedAtDesc(complaint.getId())
-				.map(CleanupInfo::from);
+				.map(c -> CleanupInfo.from(c));
 	}
 
 	@Transactional(readOnly = true)
 	public Page<AdminCleanupSummary> pending(Pageable pageable) {
 		return cleanups.findByStatusOrderBySubmittedAtAsc(CleanupStatus.PROOF_SUBMITTED, pageable)
-				.map(AdminCleanupSummary::from);
+				.map(c -> AdminCleanupSummary.from(c));
 	}
 
 	/**

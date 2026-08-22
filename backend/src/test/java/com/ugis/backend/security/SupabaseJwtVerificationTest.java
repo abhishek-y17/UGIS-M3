@@ -9,6 +9,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Base64;
 import java.util.Date;
+import java.util.Objects;
 import java.util.UUID;
 
 import org.junit.jupiter.api.AfterAll;
@@ -23,6 +24,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.lang.NonNull;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
@@ -113,7 +115,7 @@ class SupabaseJwtVerificationTest {
 	 */
 	@AfterEach
 	void deleteAnyAccountThisTestCreated() {
-		users.findBySupabaseUid(TEST_SUBJECT).ifPresent(account -> users.delete(account));
+		users.findBySupabaseUid(TEST_SUBJECT).ifPresent(account -> users.delete(Objects.requireNonNull(account)));
 	}
 
 	@Test
@@ -166,7 +168,7 @@ class SupabaseJwtVerificationTest {
 		assertThat(callPing(tampered).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
 	}
 
-	private ResponseEntity<String> callPing(String token) {
+	private ResponseEntity<String> callPing(@NonNull String token) {
 		HttpHeaders headers = new HttpHeaders();
 		headers.setBearerAuth(token);
 		return rest.exchange(pingUrl(), HttpMethod.GET, new HttpEntity<>(headers), String.class);
@@ -176,6 +178,10 @@ class SupabaseJwtVerificationTest {
 		return "http://localhost:" + port + "/api/auth/ping";
 	}
 
+	// @NonNull because SignedJWT.serialize() never returns null for a
+	// successfully signed token — the only way out of this method otherwise is
+	// the declared exception.
+	@NonNull
 	private static String sign(RSAKey key, String issuerClaim, Instant expiry) throws Exception {
 		JWTClaimsSet claims = new JWTClaimsSet.Builder()
 				.subject("11111111-1111-1111-1111-111111111111")
@@ -186,7 +192,7 @@ class SupabaseJwtVerificationTest {
 		SignedJWT jwt = new SignedJWT(
 				new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(key.getKeyID()).build(), claims);
 		jwt.sign(new RSASSASigner(key));
-		return jwt.serialize();
+		return Objects.requireNonNull(jwt.serialize());
 	}
 
 	/**
