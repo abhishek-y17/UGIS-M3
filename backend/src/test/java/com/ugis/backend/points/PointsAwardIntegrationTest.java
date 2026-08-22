@@ -10,6 +10,7 @@ import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -20,6 +21,7 @@ import com.ugis.backend.complaint.IssueType;
 import com.ugis.backend.complaint.dto.ComplaintResponse;
 import com.ugis.backend.complaint.dto.CreateComplaintRequest;
 import com.ugis.backend.support.AbstractIntegrationTest;
+import com.ugis.backend.support.TestJwts;
 
 /**
  * Roadmap 6.3 — that filing a report awards points, exactly once, atomically.
@@ -48,21 +50,19 @@ class PointsAwardIntegrationTest extends AbstractIntegrationTest {
 	@MockitoSpyBean
 	private PointsLedgerRepository ledgerSpy;
 
-	private static CreateComplaintRequest request(String phone) {
+	private static CreateComplaintRequest request() {
 		return new CreateComplaintRequest(
 				"A description long enough to satisfy the ten character minimum.",
 				IssueType.POTHOLE,
 				MG_ROAD_LAT,
 				MG_ROAD_LNG,
 				"Test address",
-				null,
-				phone == null ? null : "Test Reporter",
-				phone);
+				null);
 	}
 
 	@Test
-	void identifiedReportWritesExactlyOneAward() {
-		ComplaintResponse created = complaintService.create(request("+919000000001"));
+	void reportWritesExactlyOneAward() {
+		ComplaintResponse created = complaintService.create(request(), TestJwts.newUser());
 
 		UUID complaintId = complaints.findByTrackingId(created.trackingId()).orElseThrow().getId();
 		List<PointsLedger> rows = ledger.findAll().stream()
@@ -76,19 +76,6 @@ class PointsAwardIntegrationTest extends AbstractIntegrationTest {
 		// hard-codes 10 stops noticing when the two definitions diverge.
 		assertThat(award.getPoints()).isEqualTo(PointsAction.REPORT_SUBMITTED.points());
 		assertThat(award.getRelatedComplaintId()).isEqualTo(complaintId);
-	}
-
-	@Test
-	void anonymousReportAwardsNothing() {
-		long before = ledger.count();
-
-		ComplaintResponse created = complaintService.create(request(null));
-
-		// Accepted, and deliberately unrewarded: with no phone number there is
-		// no user to credit, and inventing one to populate a leaderboard would
-		// be fabricating a citizen.
-		assertThat(created.trackingId()).isNotBlank();
-		assertThat(ledger.count()).isEqualTo(before);
 	}
 
 	@Test
@@ -140,7 +127,7 @@ class PointsAwardIntegrationTest extends AbstractIntegrationTest {
 		doThrow(new IllegalStateException("ledger unavailable"))
 				.when(ledgerSpy).save(any(PointsLedger.class));
 
-		assertThatThrownBy(() -> complaintService.create(request("+919000000002")))
+		assertThatThrownBy(() -> complaintService.create(request(), TestJwts.newUser()))
 				.isInstanceOf(IllegalStateException.class);
 
 		assertThat(complaints.count()).isEqualTo(complaintsBefore);

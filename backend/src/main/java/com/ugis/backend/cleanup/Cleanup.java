@@ -1,7 +1,6 @@
 package com.ugis.backend.cleanup;
 
 import java.time.Instant;
-import java.time.LocalDate;
 import java.util.UUID;
 
 import org.hibernate.annotations.JdbcTypeCode;
@@ -62,8 +61,9 @@ public class Cleanup {
 	@Column(nullable = false, columnDefinition = "cleanup_status")
 	private CleanupStatus status = CleanupStatus.ACCEPTED;
 
-	@Column(name = "planned_date")
-	private LocalDate plannedDate;
+	/** Owner-announced cleaning time, shown to other citizens so they can join before it happens. */
+	@Column(name = "planned_at")
+	private Instant plannedAt;
 
 	@Column(name = "proof_photo_url")
 	private String proofPhotoUrl;

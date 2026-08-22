@@ -9,6 +9,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.lang.NonNull;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -16,6 +17,7 @@ import org.springframework.web.multipart.MultipartFile;
 import com.ugis.backend.cleanup.dto.AcceptCleanupRequest;
 import com.ugis.backend.cleanup.dto.AdminCleanupSummary;
 import com.ugis.backend.cleanup.dto.CleanupInfo;
+import com.ugis.backend.cleanup.dto.MyCleanupSummary;
 import com.ugis.backend.common.ConflictException;
 import com.ugis.backend.common.ForbiddenException;
 import com.ugis.backend.common.NotFoundException;
@@ -24,8 +26,10 @@ import com.ugis.backend.complaint.ComplaintRepository;
 import com.ugis.backend.complaint.ComplaintStatus;
 import com.ugis.backend.points.PointsService;
 import com.ugis.backend.storage.PhotoStorage;
+import com.ugis.backend.user.AccountService;
 import com.ugis.backend.user.User;
-import com.ugis.backend.user.UserRepository;
+import com.ugis.backend.user.UserRole;
+import com.ugis.backend.ward.WardRepository;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -44,28 +48,28 @@ public class CleanupService {
 
 	private final CleanupRepository cleanups;
 	private final ComplaintRepository complaints;
-	private final UserRepository users;
+	private final AccountService accounts;
+	private final WardRepository wards;
 	private final PhotoStorage photoStorage;
 	private final PointsService points;
 
 	public CleanupService(CleanupRepository cleanups, ComplaintRepository complaints,
-			UserRepository users, PhotoStorage photoStorage, PointsService points) {
+			AccountService accounts, WardRepository wards, PhotoStorage photoStorage, PointsService points) {
 		this.cleanups = cleanups;
 		this.complaints = complaints;
-		this.users = users;
+		this.accounts = accounts;
+		this.wards = wards;
 		this.photoStorage = photoStorage;
 		this.points = points;
 	}
 
 	/**
-	 * Locks an open complaint to the account identified by {@code request.phone}
-	 * — found or created exactly like {@code ComplaintService.resolveReporter},
-	 * which is this app's existing bar for "a verified account": phone-backed,
-	 * not a typed name. Unlike a report, a cleanup cannot be anonymous, because
-	 * the whole point of locking is knowing who to credit later.
+	 * Locks an open complaint to the caller's account (Phase 7 — authenticated
+	 * only). Unlike a report, a cleanup cannot be anonymous, because the whole
+	 * point of locking is knowing who to credit later.
 	 */
 	@Transactional
-	public CleanupInfo accept(String trackingId, AcceptCleanupRequest request) {
+	public CleanupInfo accept(String trackingId, AcceptCleanupRequest request, Jwt jwt) {
 		Complaint complaint = findComplaint(trackingId);
 
 		if (complaint.getStatus() != ComplaintStatus.REPORTED) {
@@ -73,14 +77,14 @@ public class CleanupService {
 					"This report is already " + complaint.getStatus().name().toLowerCase() + " and can't be accepted");
 		}
 
-		User owner = users.findByPhone(request.phone())
-				.orElseGet(() -> users.save(new User(request.name(), request.phone())));
+		User owner = accounts.findOrCreate(jwt);
+		requireNotAdmin(owner, "Admin accounts verify cleanups and cannot accept them");
 
 		Cleanup cleanup = new Cleanup();
 		cleanup.setComplaint(complaint);
 		cleanup.setOwner(owner);
 		cleanup.setStatus(CleanupStatus.ACCEPTED);
-		cleanup.setPlannedDate(request.plannedDate());
+		cleanup.setPlannedAt(request.plannedAt());
 
 		try {
 			cleanup = cleanups.save(cleanup);
@@ -98,14 +102,13 @@ public class CleanupService {
 	}
 
 	/**
-	 * The owner uploads proof. Re-checked against the phone supplied at accept,
-	 * because there is no session or login to establish "this caller is the
-	 * owner" any other way — the same phone-as-identifier bar used everywhere
-	 * else in this app.
+	 * The owner uploads proof. Re-checked against the authenticated caller
+	 * (Phase 7) — previously this compared a caller-supplied phone number,
+	 * which was only ever as trustworthy as whatever the client sent; now it's
+	 * the same verified account identity the whole request already carries.
 	 */
 	@Transactional
-	public CleanupInfo submitProof(String trackingId, String phone, MultipartFile file,
-			String participantNames, Integer participantCount) {
+	public CleanupInfo submitProof(String trackingId, Jwt jwt, MultipartFile file, String participantNames) {
 		Complaint complaint = findComplaint(trackingId);
 		Cleanup cleanup = cleanups.findFirstByComplaint_IdAndStatusIn(complaint.getId(), ACTIVE_STATUSES)
 				.orElseThrow(() -> new ConflictException("This report has no active cleanup to submit proof for"));
@@ -113,18 +116,34 @@ public class CleanupService {
 		if (cleanup.getStatus() != CleanupStatus.ACCEPTED) {
 			throw new ConflictException("Proof was already submitted for this cleanup");
 		}
-		if (!cleanup.getOwner().getPhone().equals(phone.trim())) {
-			throw new ForbiddenException("This phone number doesn't match the cleanup's owner");
+		User caller = accounts.findOrCreate(jwt);
+		if (!cleanup.getOwner().getId().equals(caller.getId())) {
+			throw new ForbiddenException("Only the cleanup's owner can submit proof");
 		}
 
 		String url = photoStorage.store(file);
+		String names = blankToNull(participantNames);
 		cleanup.setProofPhotoUrl(url);
-		cleanup.setParticipantNames(blankToNull(participantNames));
-		cleanup.setParticipantCount(participantCount);
+		cleanup.setParticipantNames(names);
+		// Derived from the names list, never taken separately from the client —
+		// the two could never disagree if there is only ever one source of truth.
+		// See the "1 participant" display bug this closes.
+		cleanup.setParticipantCount(participantCount(names));
 		cleanup.setSubmittedAt(Instant.now());
 		cleanup.setStatus(CleanupStatus.PROOF_SUBMITTED);
 
 		return CleanupInfo.from(cleanups.save(cleanup));
+	}
+
+	/** N comma-separated names = N participants, always — see {@link #submitProof}. */
+	private static Integer participantCount(String participantNames) {
+		if (participantNames == null) {
+			return null;
+		}
+		return (int) java.util.Arrays.stream(participantNames.split(","))
+				.map(String::trim)
+				.filter(name -> !name.isEmpty())
+				.count();
 	}
 
 	/**
@@ -134,12 +153,17 @@ public class CleanupService {
 	 * <p>Both awards are attempted inside this one transaction, same pattern as
 	 * {@code ComplaintService.create}: the status changes and the points commit
 	 * together or not at all. {@code awardIssueResolved} always fires (the
-	 * owner is never null); {@code awardOwnReportResolved} is a no-op for an
-	 * anonymous report, and fires normally even when the reporter and the owner
-	 * are the same person — v1 allows self-resolution, see PointsAction.
+	 * owner is never null); {@code awardOwnReportResolved} is a no-op only for
+	 * the handful of pre-Phase-7 anonymous reports still in the table (every
+	 * report filed from here on has a reporter), and fires normally even when
+	 * the reporter and the owner are the same person — v1 allows
+	 * self-resolution, see PointsAction.
+	 *
+	 * @param jwt the verifying admin — recorded on {@code cleanups.verified_by},
+	 *            dormant until now for lack of an admin account to reference
 	 */
 	@Transactional
-	public AdminCleanupSummary verify(@NonNull UUID cleanupId) {
+	public AdminCleanupSummary verify(@NonNull UUID cleanupId, Jwt jwt) {
 		Cleanup cleanup = findCleanup(cleanupId);
 		if (cleanup.getStatus() != CleanupStatus.PROOF_SUBMITTED) {
 			throw new ConflictException("Only a submitted cleanup can be verified");
@@ -147,6 +171,7 @@ public class CleanupService {
 
 		cleanup.setStatus(CleanupStatus.VERIFIED);
 		cleanup.setVerifiedAt(Instant.now());
+		cleanup.setVerifiedBy(accounts.findOrCreate(jwt).getId());
 		cleanups.save(cleanup);
 
 		Complaint complaint = cleanup.getComplaint();
@@ -195,6 +220,28 @@ public class CleanupService {
 				.map(AdminCleanupSummary::from);
 	}
 
+	/**
+	 * 7.5 — cleanups the caller owns, for the profile's "my activity" view.
+	 * Self-scoped by construction — the account is resolved from the caller's
+	 * own verified JWT, never a value a client could pass to look up someone
+	 * else's cleanups.
+	 */
+	@Transactional(readOnly = true)
+	public Page<MyCleanupSummary> mine(Jwt jwt, Pageable pageable) {
+		User caller = accounts.findOrCreate(jwt);
+		return cleanups.findAllByOwner_IdOrderByAcceptedAtDesc(caller.getId(), pageable)
+				.map(c -> MyCleanupSummary.from(c, wardZoneLabel(c.getComplaint().getWardId())));
+	}
+
+	private String wardZoneLabel(UUID wardId) {
+		if (wardId == null) {
+			return null;
+		}
+		return wards.findById(wardId)
+				.map(w -> "Ward %s — %s, %s".formatted(w.getWardId(), w.getWardName(), w.getZoneName()))
+				.orElse(null);
+	}
+
 	private Complaint findComplaint(String trackingId) {
 		return complaints.findByTrackingId(trackingId.trim().toUpperCase())
 				.orElseThrow(() -> new NotFoundException("No report found with tracking ID " + trackingId));
@@ -207,5 +254,17 @@ public class CleanupService {
 
 	private static String blankToNull(String value) {
 		return (value == null || value.isBlank()) ? null : value.trim();
+	}
+
+	/**
+	 * Admin is verify-only (see {@code AdminCleanupController}) — an admin who
+	 * could also accept and clean issues would be judging their own work.
+	 * Enforced here, not just hidden in the UI, so a valid admin token calling
+	 * this endpoint directly is rejected regardless of what any client sends.
+	 */
+	private static void requireNotAdmin(User caller, String message) {
+		if (caller.getRole() == UserRole.ADMIN) {
+			throw new ForbiddenException(message);
+		}
 	}
 }

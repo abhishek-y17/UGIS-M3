@@ -17,7 +17,7 @@ mapped, clustered into hotspots, and routed to the right ward officer.
 
 ## Stack
 
-Next.js · Spring Boot · PostgreSQL + PostGIS · Redis · Python/FastAPI · MapLibre · Cloudflare R2
+Next.js · Spring Boot · PostgreSQL + PostGIS · Supabase Auth · Redis · Python/FastAPI · MapLibre · Cloudflare R2
 
 ## Prerequisites
 
@@ -157,10 +157,10 @@ Base URL `http://localhost:8080` when calling the backend directly.
 | Method | Path | Purpose |
 |---|---|---|
 | `GET` | `/api/health` | liveness check |
-| `POST` | `/api/complaints` | create a report → returns tracking ID |
+| `POST` | `/api/complaints` | **[auth]** create a report → returns tracking ID |
 | `GET` | `/api/complaints/{trackingId}` | fetch one report (case-insensitive) |
 | `GET` | `/api/complaints` | list reports, paged, newest first — optional `status`, `wardId`, or `zoneKey` |
-| `POST` | `/api/complaints/{trackingId}/photo` | attach a photo (multipart `file`) |
+| `POST` | `/api/complaints/{trackingId}/photo` | **[auth]** attach a photo (multipart `file`) |
 | `GET` | `/api/complaints/geojson` | map data as GeoJSON, optional bbox |
 | `GET` | `/api/complaints/hotspots` | DBSCAN hotspots as GeoJSON |
 | `GET` | `/api/complaints/nearby` | reports within a radius of a point |
@@ -169,12 +169,17 @@ Base URL `http://localhost:8080` when calling the backend directly.
 | `GET` | `/api/wards/list` | all 369 wards as names and keys, no geometry |
 | `GET` | `/api/geocode/reverse` | street name for a point, via Nominatim |
 | `GET` | `/api/leaderboard` | standings — overall, or by `zoneKey` / `wardId` |
-| `POST` | `/api/complaints/{trackingId}/cleanup/accept` | lock a cleanup to a phone-identified account |
-| `POST` | `/api/complaints/{trackingId}/cleanup/proof` | owner submits proof (multipart `file` + `phone`) |
+| `GET` | `/api/profile` | **[auth]** the caller's own account (creates it on first call, if new) |
+| `POST` | `/api/complaints/{trackingId}/cleanup/accept` | **[auth]** lock a cleanup to the caller's account |
+| `POST` | `/api/complaints/{trackingId}/cleanup/proof` | **[auth]** owner submits proof (multipart `file`) |
 | `GET` | `/api/complaints/{trackingId}/cleanup` | the complaint's latest cleanup attempt, or 204 |
-| `GET` | `/api/admin/cleanups/pending` | proofs awaiting review — requires `X-Admin-Key` |
-| `POST` | `/api/admin/cleanups/{cleanupId}/verify` | resolve the complaint, award points — requires `X-Admin-Key` |
-| `POST` | `/api/admin/cleanups/{cleanupId}/reject` | reopen the complaint, no points — requires `X-Admin-Key` |
+| `GET` | `/api/admin/cleanups/pending` | **[auth, admin]** proofs awaiting review |
+| `POST` | `/api/admin/cleanups/{cleanupId}/verify` | **[auth, admin]** resolve the complaint, award points |
+| `POST` | `/api/admin/cleanups/{cleanupId}/reject` | **[auth, admin]** reopen the complaint, no points |
+
+**[auth]** = requires a valid Supabase-issued JWT
+(`Authorization: Bearer <token>`). **[auth, admin]** = also requires the
+account's `role` to be `ADMIN`. See [Authentication](#authentication) below.
 
 `hotspots` takes `radiusMeters` (default 150 — how close two reports must be to
 count as neighbours) and `minReports` (default 3 — the smallest group worth the
@@ -187,11 +192,13 @@ The list endpoint's `wardId` (a ward's internal UUID) wins over `zoneKey` (a
 if both are given; an unrecognised value of either simply matches nothing, an
 empty page rather than an error.
 
-Create a report:
+Create a report (needs a bearer token — see
+[Authentication](#authentication)):
 
 ```bash
 curl -X POST http://localhost:8080/api/complaints \
   -H 'Content-Type: application/json' \
+  -H "Authorization: Bearer $TOKEN" \
   -d '{
         "description": "Large pothole near the bus stop.",
         "issueType": "POTHOLE",
@@ -219,6 +226,46 @@ failures:
   "fieldErrors": { "description": "Description must be between 10 and 2000 characters" }
 }
 ```
+
+## Authentication
+
+Login is Supabase Auth (email+password and Google in v1; phone/OTP is a
+visibly-disabled "coming soon" slot, deferred to v2 — it needs a paid SMS
+provider). Browsing — the map, hotspots, listing/tracking reports, the
+leaderboard — never requires an account. Submitting a report, attaching its
+photo, and accepting or owning a cleanup do. The frontend handles all of
+this itself (`/login`, `/signup`, redirecting back to where you were); the
+backend enforces it independently of the frontend.
+
+**How verification works:** the backend is an OAuth2 resource server. It
+fetches Supabase's public signing keys from `SUPABASE_JWKS_URL` and verifies
+every token's signature (asymmetric RS256/ES256 — Supabase's legacy shared
+HS256 secret is never used), issuer, and expiry. A local account is created
+automatically the first time a given Supabase identity makes an
+authenticated request — there is no separate signup call on the backend
+side.
+
+**Admin access is a role, read from the database on every request, not a
+claim in the token.** There's nothing in a Supabase JWT that says "this
+account is an admin" — `/api/admin/**` requires `ROLE_ADMIN`, which the
+backend grants only after looking up the caller's account row. A stolen or
+inspected token can't claim admin for itself; only a real database change
+can. See `docs/AuthDesign.md` and `docs/PROCESS.md` (D-71–D-75) for the full
+design and how it's tested.
+
+To call a protected endpoint directly (for testing), get a token the same
+way the frontend does — sign in through Supabase's password grant:
+
+```bash
+curl -X POST "$SUPABASE_URL/auth/v1/token?grant_type=password" \
+  -H "apikey: $SUPABASE_ANON_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"email": "you@example.com", "password": "..."}'
+# -> { "access_token": "...", ... } — use as: -H "Authorization: Bearer $TOKEN"
+```
+
+Every environment variable this needs, on both ends, is documented with no
+real values in `docs/ENVIRONMENT.md`.
 
 ## Photo storage
 
@@ -342,24 +389,24 @@ REPORTED --accept--> IN_PROGRESS --verify--> RESOLVED
     +------reject---------+
 ```
 
-**Locking requires a name and phone number — a cleanup can't be anonymous.**
-Unlike filing a report, there has to be someone to pay `ISSUE_RESOLVED` to.
-The phone is resolved against `users` the same way a reporter's is; it's this
-app's only concept of "an account" until Phase 7. Submitting proof asks for
-the same phone again, because there's no login to check "is this the owner"
-against instead.
+**Locking requires an account — a cleanup can't be anonymous.** Unlike
+browsing, there has to be someone to pay `ISSUE_RESOLVED` to, and since
+Phase 7 that someone is whoever the caller's login resolves to, not a typed
+name and phone number. Submitting proof re-checks the same session — there's
+no re-typed phone number standing in for "is this the owner" anymore.
 
-**Admin verification runs behind a shared key** (`X-Admin-Key`, checked
-against `app.admin.key`), not a role or a login — there is no auth system yet.
-It's a stopgap that stops the endpoint being reachable by accident, not real
-access control, and the admin page (`/admin/cleanups`) is deliberately not
-linked from the site nav.
+**Admin verification requires a real `ROLE_ADMIN` account**, enforced on the
+backend on every request (see [Authentication](#authentication)) — the
+`X-Admin-Key` shared secret this used to run behind is gone from the
+codebase entirely. The admin page (`/admin/cleanups`) is still deliberately
+not linked from the site nav; a non-admin visitor who finds it sees a plain
+"not authorized" screen, since the real gate is server-side either way.
 
-**Self-resolution is allowed.** A citizen can accept and clean their own
-report and collect both `ISSUE_RESOLVED` and `OWN_REPORT_RESOLVED`. Blocking
-it would need identity strong enough to tell a genuine returning citizen apart
-from someone farming both awards with a second phone number — that's a Phase 7
-question, so v1 states the behaviour instead of half-fixing it.
+**Self-resolution is still allowed.** A citizen can accept and clean their own
+report and collect both `ISSUE_RESOLVED` and `OWN_REPORT_RESOLVED`. Phase 7
+gave the app real verified identity — a login, not a typed phone number — but
+whether that's now strong enough to justify blocking self-resolution is a
+policy question this phase didn't revisit; v1's behaviour stands unchanged.
 
 ## Points and the leaderboard
 
@@ -408,10 +455,8 @@ someone can top their ward and sit mid-table overall. Attribution runs ledger
 row → complaint → ward → zone, keyed on `(corporation_id, zone)` — never the
 bare zone code, which repeats across all five corporations.
 
-Two consequences worth stating plainly:
+One consequence still worth stating plainly:
 
-- **Anonymous reports earn nothing.** Points need a user, and a user only
-  exists when a phone number is supplied. Most reports today are anonymous.
 - **Awarding is not yet gated on the report being genuine**, because the CV
   service that would establish that is Phase 3. A fabricated report earns the
   same +10 as a real one. This is a known, temporary integrity gap — it closes
@@ -431,32 +476,38 @@ Never edit a migration that has already run.
 ## Configuration for deployment
 
 Local dev needs no setup — every value below has a working local default
-baked in. Before deploying, override via real environment variables (see
-`backend/.env.example`, which documents the names but is not auto-loaded —
-Spring Boot reads these as OS environment variables directly):
+baked in (or, for the Supabase ones, simply doesn't work until you set them —
+see [Authentication](#authentication)). Before deploying, override via real
+environment variables (see `backend/.env.example` and
+`frontend/.env.example`, which document the names but aren't auto-loaded by
+Spring Boot — it reads these as OS environment variables directly, unlike
+Next.js, which does load `.env.local`):
 
 | Variable | Overrides | Local default |
 |---|---|---|
 | `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` | the database connection | `ugis`/`ugis`/`ugis`, matching `docker-compose.yml` |
-| `ADMIN_KEY` | the `X-Admin-Key` cleanup-verification gate | `local-dev-admin-key` |
 | `CORS_ALLOWED_ORIGINS` | comma-separated origins allowed to call the API directly | every private LAN range plus localhost |
+| `SUPABASE_URL`, `SUPABASE_JWKS_URL` | the Supabase project JWT verification talks to | blank — every authenticated/admin endpoint fails closed (401) until set |
+| `SUPABASE_SERVICE_ROLE_KEY` | used only by `scripts/create-admin-account.mjs` to seed the admin account | blank |
 
-`ADMIN_KEY` is a shared secret, not a login — there is no auth system yet
-(Phase 7). See "Community cleanup" above.
+Full details — purpose, where each value comes from in the Supabase
+dashboard, and which ones are safe to expose to a browser — are in
+`docs/ENVIRONMENT.md`, including the frontend's `NEXT_PUBLIC_*` variables.
 
 ## Routes
 
 | Route | What it does |
 |---|---|
 | `/` | Landing page with live recent reports |
-| `/report` | Camera capture, geolocation, and submission |
+| `/report` | Camera capture, geolocation, and submission — requires login, redirects to `/login?next=/report` and back |
 | `/report/submitted/[trackingId]` | Confirmation with the copyable code |
 | `/track` | Tracking-code lookup |
 | `/track/[trackingId]` | Report detail with status timeline |
 | `/map` | Live map with clustering and hotspot heatmap |
 | `/leaderboard` | Standings — overall, by zone, by ward |
-| `/profile` | Placeholder — accounts arrive in Phase 6 |
-| `/admin/cleanups` | Manual proof verification queue. Not linked from the nav — see Community cleanup above |
+| `/login`, `/signup` | Email+password, a Google button, and a disabled "coming soon" phone slot |
+| `/profile` | The signed-in account, or a login prompt if signed out |
+| `/admin/cleanups` | Manual proof verification queue — requires an admin account. Not linked from the nav — see Community cleanup above |
 
 Tracking codes are normalised on entry — `blr-7f3k2q`, `7F3K2Q`, and
 `BLR-7F3K2Q` all resolve to the same report. Malformed or unknown codes return
@@ -465,8 +516,8 @@ a real HTTP 404, not a 200 with an error page.
 ## Testing
 
 ```bash
-cd frontend && npm run test:e2e     # 158 runs, real browser
-cd backend  && ./mvnw test          # 20 integration tests, real database
+cd frontend && npm run test:e2e     # 158 runs, real browser — needs SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY set
+cd backend  && ./mvnw test          # 43 integration tests, real database
 ```
 
 **End to end:** 79 Playwright tests across Desktop Chrome and a Pixel 7
@@ -476,7 +527,12 @@ switching, the photo picker, the map, the location picker, the leaderboard, the
 mobile bottom nav's centred Report tab, and the PWA manifest — plus overflow
 checks at 390 / 820 / 1440 / 1920 px and a 360 px header check. Tests fail on
 any console error, page error, or failed network request, not just on missing
-text.
+text. Every spec that submits a report or accepts a cleanup logs in first, as
+a dedicated zero-privilege Supabase test account
+(`e2e-tester@ugis.local`) that `e2e/global-setup.ts` creates (idempotently,
+via the Supabase Admin API) before the suite runs — which is why running
+this suite needs `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` set, same as
+seeding the admin account does.
 
 One of those end-to-end tests attaches a real fixture photo and follows it
 capture → upload → compress → store → serve → display, asserting the browser
@@ -489,16 +545,27 @@ at narrow widths, fixed with one `min-w-0`.
 **Backend:** `@SpringBootTest` against the real database, covering points
 awarding, the leaderboard SQL, the full cleanup loop (accept → proof →
 admin verify/reject, points landing only on verification and only on the
-owner + reporter, never on a typed participant name), and the addressText
-fallback chain (typed landmark → geocoded street name → ward/zone label).
-Every test extends a shared `AbstractIntegrationTest` base that wraps it in a
-transaction the test framework rolls back — the fix for a real earlier
-incident where verification ran directly against the dev database with no
-rollback and deleted real reports. The one test that needs to observe the
-app's *own* rollback behaviour opts out explicitly rather than silently
-skipping the pattern. The cleanup loop was also verified once live, through
-the real HTTP endpoints with throwaway data immediately deleted afterward —
-see docs/PROCESS.md.
+owner + reporter, never on a typed participant name), the addressText
+fallback chain (typed landmark → geocoded street name → ward/zone label),
+JWT verification in isolation (a valid Supabase-shaped token accepted;
+missing, expired, wrong-issuer, wrong-key, or tampered ones rejected), and
+the full access-control matrix — every public endpoint open with no token,
+every authenticated one rejecting a missing token with 401, and — the one
+that matters most — a real, validly-signed **non-admin** token hitting an
+admin endpoint directly gets **403**, proving the role check lives on the
+backend and can't be bypassed by skipping the frontend. Most tests extend a
+shared `AbstractIntegrationTest` base that wraps them in a transaction the
+test framework rolls back — the fix for a real earlier incident where
+verification ran directly against the dev database with no rollback and
+deleted real reports. The two test classes that make real HTTP calls
+(`SupabaseJwtVerificationTest`, `EndpointAccessIntegrationTest`) run on a
+separate thread that rollback can't reach, so they clean up by exact
+`supabase_uid` instead — never a blanket delete, and never `TRUNCATE` (a
+second real incident, this one during Phase 7's own migration work, is what
+made that rule explicit — see docs/PROCESS.md, D-74). The cleanup loop and
+the auth access matrix were also verified live, through the real HTTP
+endpoints against a real Supabase project, with throwaway data immediately
+deleted afterward.
 
 One theme test runs with **JavaScript disabled entirely**, which is the only
 way to prove the sun/moon icon is chosen by CSS rather than after hydration.
@@ -511,15 +578,17 @@ serving tiles with HTTP 200 — a pixel check would pass a blank map.
 ## Status
 
 Roadmap **Phase 1 and Phase 2 are complete**, the **Phase 6 leaderboard
-foundation** is in, and **Phase 5's cleanup flow shipped as v1**: schema, REST
-API, photo upload, the report → track UI, the live map with clustering,
-type-coded pins, zone and ward overlays, GBA ward boundaries with
-`ST_Contains` routing and a ward/zone complaint filter, DBSCAN hotspot
-detection, a location picker with reverse geocoding whose result now also
-fills in the report's address when no landmark is typed, the community
-cleanup loop (accept → proof → admin verify), and the points ledger with
-overall / zone / ward standings — now actually earning points from resolved
-cleanups, not just filed reports. Installable as a PWA.
+foundation** is in, **Phase 5's cleanup flow shipped as v1**, and **Phase 7
+(real accounts and login) shipped as v1**: schema, REST API, photo upload,
+the report → track UI, the live map with clustering, type-coded pins, zone
+and ward overlays, GBA ward boundaries with `ST_Contains` routing and a
+ward/zone complaint filter, DBSCAN hotspot detection, a location picker with
+reverse geocoding whose result now also fills in the report's address when
+no landmark is typed, the community cleanup loop (accept → proof → admin
+verify), the points ledger with overall / zone / ward standings, and
+Supabase Auth (email+password, Google) gating report submission and cleanup
+actions behind a real account, with a real `ROLE_ADMIN` check replacing the
+old shared admin key. Installable as a PWA.
 
 **Redis (0.1.4)** was never installed — nothing needs it, and the leaderboard
 was built on SQL deliberately (D-56).
@@ -538,12 +607,12 @@ that happen to be near each other.
 
 Not built yet: officer contacts (the columns are there, deliberately empty),
 service worker / offline caching, persisting the geocoded street name onto the
-report, the CV service, real admin auth (Phase 5's admin verification runs
-behind a shared key instead, not a role or login), and a formal in-app "join"
-so a whole cleanup group can earn points rather than just the locked owner
-(v2 — see Community cleanup above).
+report, the CV service, phone/OTP login (v2 — needs a paid SMS provider), and
+a formal in-app "join" so a whole cleanup group can earn points rather than
+just the locked owner (v2 — see Community cleanup above).
 
 The database ships **empty** — there is no seed data, by design. The first
-report you submit is the first row, and the leaderboard is genuinely empty
-until someone files a report with a phone number.
+report you submit is the first row. Reporting is authenticated now (Phase 7),
+so the leaderboard is genuinely empty until someone logs in and files one —
+not until a phone number happens to be supplied, the way it worked before.
 

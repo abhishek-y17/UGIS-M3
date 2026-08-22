@@ -47,17 +47,13 @@ public class PointsService {
 	 * it run outside a transaction — would allow a complaint to exist with no
 	 * points, or points with no complaint.
 	 *
-	 * <p>Does nothing for an anonymous report. There is no user to credit, and
-	 * inventing one to make the leaderboard look busier would be exactly the
-	 * fabrication this project refuses everywhere else.
+	 * <p>Phase 7 removed anonymous reporting — submitting requires a login, so
+	 * {@code userId} is always a real account, never null.
 	 *
-	 * @param userId      the reporter, or null if the report was anonymous
+	 * @param userId      the reporter
 	 * @param complaintId the report just created
 	 */
 	public void awardReportSubmitted(UUID userId, UUID complaintId) {
-		if (userId == null) {
-			return;
-		}
 		// Bound to a local rather than passed inline: save() is the generic
 		// <S extends T> S save(S) inherited from CrudRepository, and JDT's null
 		// analysis does not reliably carry a @NonNull return through a generic

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import {
   fetchPendingCleanups,
@@ -8,52 +8,100 @@ import {
   verifyCleanup,
   type AdminCleanupSummary,
 } from "@/lib/admin";
-import { ApiError } from "@/lib/api";
-import { formatDate, formatDateTime } from "@/lib/format";
-import { Button, Card, EmptyState, Label, Spinner, inputClass } from "@/components/ui";
-import { CheckIcon, InboxIcon } from "@/components/icons";
+import { useAuth } from "@/lib/auth";
+import { formatDateTime } from "@/lib/format";
+import { Button, ButtonLink, Card, EmptyState, Skeleton, Spinner } from "@/components/ui";
+import { CheckIcon, InboxIcon, LockIcon } from "@/components/icons";
 
 /**
- * Manual verification queue (roadmap Phase 5). Not linked from the site nav
- * on purpose — the `X-Admin-Key` header this sends is a shared secret, not a
- * login, so there is nothing here worth advertising to a citizen browsing the
- * app. See docs/PROCESS.md for why v1 has no real admin auth.
+ * Manual verification queue (roadmap Phase 5, Phase 7 auth). Not linked from
+ * the site nav for anyone but a logged-in admin (see profile page) — a
+ * logged-out or non-admin visitor gets a plain "not for you" screen rather
+ * than a login prompt disguised as an error, since the backend's own 401/403
+ * already do the real gating.
  */
 export default function AdminCleanupsPage() {
-  const [key, setKey] = useState("");
+  const { user, profile, loading: authLoading } = useAuth();
+
+  if (authLoading) {
+    return (
+      <div className="container-page max-w-3xl py-6 sm:py-10">
+        <Skeleton className="h-8 w-64" />
+        <Skeleton className="mt-4 h-24 w-full" />
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <div className="container-page flex max-w-md flex-1 flex-col justify-center py-10">
+        <Card className="p-6 text-center sm:p-8">
+          <div
+            className="mx-auto flex size-12 items-center justify-center rounded-full bg-primary-soft text-primary"
+            aria-hidden
+          >
+            <LockIcon className="size-6" />
+          </div>
+          <h1 className="mt-4 text-xl font-semibold">Admin sign-in required</h1>
+          <p className="mt-2 text-sm text-muted">
+            This page is only for verified administrator accounts.
+          </p>
+          <ButtonLink
+            href={`/login?next=${encodeURIComponent("/admin/cleanups")}`}
+            className="mt-5"
+          >
+            Log in
+          </ButtonLink>
+        </Card>
+      </div>
+    );
+  }
+
+  if (profile?.role !== "ADMIN") {
+    return (
+      <div className="container-page flex max-w-md flex-1 flex-col justify-center py-10">
+        <Card className="p-6 text-center sm:p-8">
+          <h1 className="text-xl font-semibold">Not authorized</h1>
+          <p className="mt-2 text-sm text-muted">
+            Your account doesn&rsquo;t have admin access.
+          </p>
+        </Card>
+      </div>
+    );
+  }
+
+  return <PendingQueue />;
+}
+
+function PendingQueue() {
   const [items, setItems] = useState<AdminCleanupSummary[] | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [actingOn, setActingOn] = useState<string | null>(null);
 
-  async function load(activeKey: string) {
+  async function load() {
     setLoading(true);
     setError(null);
     try {
-      const page = await fetchPendingCleanups(activeKey);
+      const page = await fetchPendingCleanups();
       setItems(page.items);
-    } catch (err) {
+    } catch {
       setItems(null);
-      setError(
-        err instanceof ApiError && err.status === 403
-          ? "That key was rejected. Check app.admin.key on the backend."
-          : "Could not load the queue.",
-      );
+      setError("Could not load the queue.");
     } finally {
       setLoading(false);
     }
   }
 
-  function handleKeySubmit(e: React.FormEvent) {
-    e.preventDefault();
-    load(key);
-  }
+  useEffect(() => {
+    load();
+  }, []);
 
   async function act(cleanupId: string, action: "verify" | "reject") {
     setActingOn(cleanupId);
     try {
       const fn = action === "verify" ? verifyCleanup : rejectCleanup;
-      await fn(key, cleanupId);
+      await fn(cleanupId);
       setItems((prev) => prev?.filter((c) => c.cleanupId !== cleanupId) ?? null);
     } catch {
       setError(`Could not ${action} that cleanup. Try again.`);
@@ -70,22 +118,12 @@ export default function AdminCleanupsPage() {
         the original report before points are awarded.
       </p>
 
-      <form onSubmit={handleKeySubmit} className="mt-6 flex items-end gap-2.5">
-        <div className="flex-1">
-          <Label htmlFor="admin-key">Admin key</Label>
-          <input
-            id="admin-key"
-            type="password"
-            value={key}
-            onChange={(e) => setKey(e.target.value)}
-            className={inputClass}
-            autoComplete="off"
-          />
+      {loading && (
+        <div className="mt-6 space-y-4">
+          <Skeleton className="h-40 w-full" />
+          <Skeleton className="h-40 w-full" />
         </div>
-        <Button type="submit" disabled={loading || !key}>
-          {loading ? <Spinner /> : "Load queue"}
-        </Button>
-      </form>
+      )}
 
       {error && (
         <p role="alert" className="mt-4 text-sm text-primary">
@@ -93,7 +131,7 @@ export default function AdminCleanupsPage() {
         </p>
       )}
 
-      {items && items.length === 0 && (
+      {!loading && items && items.length === 0 && (
         <div className="mt-8">
           <EmptyState
             icon={<InboxIcon className="size-6" />}
@@ -103,7 +141,7 @@ export default function AdminCleanupsPage() {
         </div>
       )}
 
-      {items && items.length > 0 && (
+      {!loading && items && items.length > 0 && (
         <ul className="stagger mt-6 space-y-4">
           {items.map((c) => (
             <li key={c.cleanupId}>
@@ -120,9 +158,9 @@ export default function AdminCleanupsPage() {
 
                 <div className="mt-3 text-sm text-muted">
                   <p>
-                    Owner: <span className="text-foreground">{c.ownerName}</span> ({c.ownerPhone})
+                    Owner: <span className="text-foreground">{c.ownerName}</span> ({c.ownerEmail})
                   </p>
-                  {c.plannedDate && <p>Planned for {formatDate(c.plannedDate)}</p>}
+                  {c.plannedAt && <p>Planned for {formatDateTime(c.plannedAt)}</p>}
                   {(c.participantNames || c.participantCount != null) && (
                     <p>
                       Participants:{" "}

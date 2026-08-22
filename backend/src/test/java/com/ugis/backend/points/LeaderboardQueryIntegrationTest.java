@@ -2,8 +2,11 @@ package com.ugis.backend.points;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.UUID;
+
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.oauth2.jwt.Jwt;
 
 import com.ugis.backend.complaint.ComplaintService;
 import com.ugis.backend.complaint.IssueType;
@@ -11,6 +14,7 @@ import com.ugis.backend.complaint.dto.CreateComplaintRequest;
 import com.ugis.backend.points.dto.LeaderboardEntry;
 import com.ugis.backend.points.dto.LeaderboardPage;
 import com.ugis.backend.support.AbstractIntegrationTest;
+import com.ugis.backend.support.TestJwts;
 
 /**
  * Roadmap 6.4 — that the standings SQL ranks, tiers and attributes correctly.
@@ -41,48 +45,56 @@ class LeaderboardQueryIntegrationTest extends AbstractIntegrationTest {
 	@Autowired
 	private PointsService points;
 
-	private void report(String phone, String name, double lat, double lng) {
+	private void report(Jwt reporter, double lat, double lng) {
 		complaints.create(new CreateComplaintRequest(
 				"A description long enough to satisfy the minimum length rule.",
-				IssueType.POTHOLE, lat, lng, "Test address", null, name, phone));
+				IssueType.POTHOLE, lat, lng, "Test address", null), reporter);
 	}
 
 	@Test
 	void ranksByTotalPointsAndComputesTier() {
-		report("+919000001001", "Three Reports", ZONE_A_LAT, ZONE_A_LNG);
-		report("+919000001001", "Three Reports", ZONE_A_LAT, ZONE_A_LNG);
-		report("+919000001001", "Three Reports", ZONE_A_LAT, ZONE_A_LNG);
-		report("+919000001002", "One Report", ZONE_A_LAT, ZONE_A_LNG);
+		Jwt threeReports = TestJwts.of(UUID.randomUUID(), "three-reports@example.test", "Three Reports");
+		Jwt oneReport = TestJwts.of(UUID.randomUUID(), "one-report@example.test", "One Report");
+		report(threeReports, ZONE_A_LAT, ZONE_A_LNG);
+		report(threeReports, ZONE_A_LAT, ZONE_A_LNG);
+		report(threeReports, ZONE_A_LAT, ZONE_A_LNG);
+		report(oneReport, ZONE_A_LAT, ZONE_A_LNG);
 
 		LeaderboardPage board = points.overall(0, 20);
 
 		assertThat(board.scope()).isEqualTo("OVERALL");
 		assertThat(board.entries()).hasSizeGreaterThanOrEqualTo(2);
 
-		LeaderboardEntry top = board.entries().get(0);
-		assertThat(top.name()).isEqualTo("Three Reports");
+		// Looked up by name, not position: this runs against the real database
+		// (see the class javadoc), which may already hold other citizens' real,
+		// legitimately-earned points — a positional board.entries().get(0)
+		// assumption would be fragile against exactly that activity.
+		LeaderboardEntry top = entryFor(board, "Three Reports");
+		LeaderboardEntry second = entryFor(board, "One Report");
+
 		assertThat(top.points()).isEqualTo(3L * PointsAction.REPORT_SUBMITTED.points());
-		assertThat(top.rank()).isEqualTo(1);
 		// 30 points sits in the first band, which is the honest state of a
 		// leaderboard whose only live action is worth 10.
 		assertThat(top.tier()).isEqualTo(Tier.ROOKIE);
-
-		LeaderboardEntry second = board.entries().get(1);
 		assertThat(second.points()).isEqualTo(PointsAction.REPORT_SUBMITTED.points());
-		assertThat(second.rank()).isEqualTo(2);
+		// More points must mean a strictly better (numerically lower) rank —
+		// the RANK() semantics under test — without assuming these two occupy
+		// the board's absolute top two positions.
+		assertThat(top.rank()).isLessThan(second.rank());
 	}
 
 	@Test
 	void tiedScoresShareARank() {
-		report("+919000002001", "Tied One", ZONE_A_LAT, ZONE_A_LNG);
-		report("+919000002002", "Tied Two", ZONE_A_LAT, ZONE_A_LNG);
+		report(TestJwts.of(UUID.randomUUID(), "tied-one@example.test", "Tied One"), ZONE_A_LAT, ZONE_A_LNG);
+		report(TestJwts.of(UUID.randomUUID(), "tied-two@example.test", "Tied Two"), ZONE_A_LAT, ZONE_A_LNG);
 
 		LeaderboardPage board = points.overall(0, 20);
 
 		// RANK(), not ROW_NUMBER(): two citizens on the same score are joint, and
-		// numbering them 1 and 2 would invent a difference the data lacks.
-		assertThat(board.entries().get(0).rank()).isEqualTo(1);
-		assertThat(board.entries().get(1).rank()).isEqualTo(1);
+		// numbering them differently would invent a distinction the data lacks.
+		// Looked up by name rather than position — see ranksByTotalPointsAndComputesTier
+		// for why: this runs against the real database, which may hold other rows.
+		assertThat(entryFor(board, "Tied One").rank()).isEqualTo(entryFor(board, "Tied Two").rank());
 	}
 
 	/**
@@ -91,9 +103,10 @@ class LeaderboardQueryIntegrationTest extends AbstractIntegrationTest {
 	 */
 	@Test
 	void zoneBoardCountsOnlyPointsEarnedInThatZone() {
-		report("+919000003001", "Split Across Zones", ZONE_A_LAT, ZONE_A_LNG);
-		report("+919000003001", "Split Across Zones", ZONE_A_LAT, ZONE_A_LNG);
-		report("+919000003001", "Split Across Zones", ZONE_B_LAT, ZONE_B_LNG);
+		Jwt splitAcrossZones = TestJwts.of(UUID.randomUUID(), "split@example.test", "Split Across Zones");
+		report(splitAcrossZones, ZONE_A_LAT, ZONE_A_LNG);
+		report(splitAcrossZones, ZONE_A_LAT, ZONE_A_LNG);
+		report(splitAcrossZones, ZONE_B_LAT, ZONE_B_LNG);
 
 		int perReport = PointsAction.REPORT_SUBMITTED.points();
 
@@ -109,7 +122,7 @@ class LeaderboardQueryIntegrationTest extends AbstractIntegrationTest {
 	@Test
 	void paginationReportsTotalsAndMoreFlag() {
 		for (int i = 1; i <= 3; i++) {
-			report("+91900000400" + i, "Paged " + i, ZONE_A_LAT, ZONE_A_LNG);
+			report(TestJwts.newUser(), ZONE_A_LAT, ZONE_A_LNG);
 		}
 
 		LeaderboardPage first = points.overall(0, 2);

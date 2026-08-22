@@ -1,5 +1,6 @@
 package com.ugis.backend.complaint;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -12,10 +13,12 @@ import org.locationtech.jts.geom.PrecisionModel;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
+import com.ugis.backend.common.ForbiddenException;
 import com.ugis.backend.common.NotFoundException;
 import com.ugis.backend.points.PointsService;
 import com.ugis.backend.storage.PhotoStorage;
@@ -23,8 +26,10 @@ import com.ugis.backend.complaint.dto.ComplaintResponse;
 import com.ugis.backend.complaint.dto.ComplaintSummary;
 import com.ugis.backend.complaint.dto.CreateComplaintRequest;
 import com.ugis.backend.complaint.dto.GeoJson;
+import com.ugis.backend.user.AccountService;
 import com.ugis.backend.user.User;
-import com.ugis.backend.user.UserRepository;
+import com.ugis.backend.user.UserRole;
+import com.ugis.backend.ward.Ward;
 import com.ugis.backend.ward.WardRepository;
 
 import lombok.extern.slf4j.Slf4j;
@@ -37,7 +42,7 @@ public class ComplaintService {
 	private static final int SRID_WGS84 = 4326;
 
 	private final ComplaintRepository complaints;
-	private final UserRepository users;
+	private final AccountService accounts;
 	private final WardRepository wards;
 	private final TrackingIdGenerator trackingIds;
 	private final PhotoStorage photoStorage;
@@ -45,11 +50,11 @@ public class ComplaintService {
 	private final GeometryFactory geometryFactory =
 			new GeometryFactory(new PrecisionModel(), SRID_WGS84);
 
-	public ComplaintService(ComplaintRepository complaints, UserRepository users,
+	public ComplaintService(ComplaintRepository complaints, AccountService accounts,
 			WardRepository wards, TrackingIdGenerator trackingIds, PhotoStorage photoStorage,
 			PointsService points) {
 		this.complaints = complaints;
-		this.users = users;
+		this.accounts = accounts;
 		this.wards = wards;
 		this.trackingIds = trackingIds;
 		this.photoStorage = photoStorage;
@@ -69,17 +74,31 @@ public class ComplaintService {
 
 		String url = photoStorage.store(file);
 		complaint.addPhoto(new ComplaintPhoto(url));
-		return ComplaintResponse.from(complaints.save(complaint));
+		Complaint saved = complaints.save(complaint);
+		return ComplaintResponse.from(saved, wardZoneLabel(saved.getWardId()));
 	}
 
+	/**
+	 * @param jwt the caller's verified identity — submitting is authenticated
+	 *            only (Phase 7), so this is always present and always resolves
+	 *            to a real account; see {@link AccountService}
+	 */
 	@Transactional
-	public ComplaintResponse create(CreateComplaintRequest request) {
+	public ComplaintResponse create(CreateComplaintRequest request, Jwt jwt) {
+		User reporter = accounts.findOrCreate(jwt);
+		if (reporter.getRole() == UserRole.ADMIN) {
+			// Admin verifies cleanups (see AdminCleanupController); reporting too
+			// would let the same account both do the work and judge it. Enforced
+			// here so a valid admin token can't submit regardless of the client.
+			throw new ForbiddenException("Admin accounts cannot submit reports");
+		}
+
 		Complaint complaint = new Complaint();
 		complaint.setTrackingId(uniqueTrackingId());
 		complaint.setDescription(request.description().trim());
 		complaint.setIssueType(request.issueType() == null ? IssueType.OTHER : request.issueType());
 		complaint.setLocation(point(request.longitude(), request.latitude()));
-		complaint.setUser(resolveReporter(request));
+		complaint.setUser(reporter);
 		assignWard(complaint, request.longitude(), request.latitude());
 		// Needs wardId, so this runs after assignWard — the ward fallback below
 		// reads it straight off the entity.
@@ -95,16 +114,10 @@ public class ComplaintService {
 		 * ordering here that can leave a report with no award or an award with
 		 * no report — which is the only property that makes a ledger derived
 		 * from events trustworthy.
-		 *
-		 * Anonymous reports award nothing: with no phone number there is no user
-		 * to credit. That is a real limitation of the current model, not a bug
-		 * in this line — see PointsService.
 		 */
-		points.awardReportSubmitted(
-				saved.getUser() == null ? null : saved.getUser().getId(),
-				saved.getId());
+		points.awardReportSubmitted(saved.getUser().getId(), saved.getId());
 
-		return ComplaintResponse.from(saved);
+		return ComplaintResponse.from(saved, wardZoneLabel(saved.getWardId()));
 	}
 
 	/**
@@ -171,10 +184,10 @@ public class ComplaintService {
 
 	@Transactional(readOnly = true)
 	public ComplaintResponse findByTrackingId(String trackingId) {
-		return complaints.findByTrackingId(trackingId.trim().toUpperCase())
-				.map(ComplaintResponse::from)
+		Complaint complaint = complaints.findByTrackingId(trackingId.trim().toUpperCase())
 				.orElseThrow(() -> new NotFoundException(
 						"No report found with tracking ID " + trackingId));
+		return ComplaintResponse.from(complaint, wardZoneLabel(complaint.getWardId()));
 	}
 
 	/**
@@ -207,7 +220,38 @@ public class ComplaintService {
 		} else {
 			page = complaints.findAllByStatus(status, pageable);
 		}
-		return page.map(ComplaintSummary::from);
+		return summarise(page);
+	}
+
+	/**
+	 * 7.5 — reports the caller filed themselves, newest first, for the
+	 * profile's "my activity" view. Self-scoped by construction: the account
+	 * is resolved from the caller's own verified JWT, never a value a client
+	 * could pass to look up someone else's reports.
+	 */
+	@Transactional(readOnly = true)
+	public Page<ComplaintSummary> mine(Jwt jwt, Pageable pageable) {
+		User caller = accounts.findOrCreate(jwt);
+		return summarise(complaints.findAllByUser_Id(caller.getId(), pageable));
+	}
+
+	/**
+	 * Attaches each row's ward/zone label in one batch lookup rather than one
+	 * query per complaint — the same information {@link #wardZoneLabel} already
+	 * computes for a single report, just amortised across a page.
+	 */
+	private Page<ComplaintSummary> summarise(Page<Complaint> page) {
+		List<UUID> wardIds = new ArrayList<>();
+		for (Complaint c : page.getContent()) {
+			if (c.getWardId() != null && !wardIds.contains(c.getWardId())) {
+				wardIds.add(c.getWardId());
+			}
+		}
+		Map<UUID, String> labels = new LinkedHashMap<>();
+		for (Ward w : wards.findAllById(wardIds)) {
+			labels.put(w.getId(), "Ward %s — %s, %s".formatted(w.getWardId(), w.getWardName(), w.getZoneName()));
+		}
+		return page.map(c -> ComplaintSummary.from(c, labels.get(c.getWardId())));
 	}
 
 	@Transactional(readOnly = true)
@@ -268,20 +312,6 @@ public class ComplaintService {
 
 	/** A map viewport, in WGS-84 degrees. */
 	public record BoundingBox(double minLng, double minLat, double maxLng, double maxLat) {
-	}
-
-	/**
-	 * Reports are anonymous unless a phone number is supplied. Repeat reporters
-	 * are matched on phone so their history links up once auth arrives.
-	 */
-	private User resolveReporter(CreateComplaintRequest request) {
-		String phone = blankToNull(request.reporterPhone());
-		if (phone == null) {
-			return null;
-		}
-		String name = blankToNull(request.reporterName());
-		return users.findByPhone(phone)
-				.orElseGet(() -> users.save(new User(name == null ? "Anonymous" : name, phone)));
 	}
 
 	private String uniqueTrackingId() {

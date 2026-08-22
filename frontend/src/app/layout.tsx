@@ -6,6 +6,7 @@ import { BottomNav, TopNav } from "@/components/SiteNav";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { UserIcon } from "@/components/icons";
 import { iconButtonClass } from "@/components/ui";
+import { AuthProvider } from "@/lib/auth";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";
 import "./globals.css";
 
@@ -81,57 +82,59 @@ export default function RootLayout({
           synchronous — next/script defers, which would reintroduce the flash.
         */}
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
-        <header className="sticky top-0 z-30 border-b border-border bg-background/80 backdrop-blur-md">
-          <nav
-            aria-label="Site"
-            className="container-page flex h-14 items-center justify-between sm:h-16"
-          >
-            <Link
-              href="/"
-              className="flex items-center gap-2.5 font-semibold tracking-tight transition-opacity hover:opacity-80"
+        <AuthProvider>
+          <header className="sticky top-0 z-30 border-b border-border bg-background/80 backdrop-blur-md">
+            <nav
+              aria-label="Site"
+              className="container-page flex h-14 items-center justify-between sm:h-16"
             >
-              <span
-                className="flex size-7 items-center justify-center rounded-lg bg-primary text-[0.7rem] font-bold text-primary-contrast sm:size-8 sm:text-xs"
-                aria-hidden
-              >
-                U
-              </span>
-              <span className="sm:text-lg">UGIS</span>
-            </Link>
-            <div className="flex items-center gap-1 sm:gap-1.5">
-              <TopNav />
-
-              {/* Separates navigation from the account-level controls. */}
-              <span
-                className="mx-1 hidden h-6 w-px bg-border sm:block"
-                aria-hidden
-              />
-
-              <ThemeToggle />
               <Link
-                href="/profile"
-                aria-label="Profile"
-                title="Profile"
-                className={iconButtonClass}
+                href="/"
+                className="flex items-center gap-2.5 font-semibold tracking-tight transition-opacity hover:opacity-80"
               >
-                <UserIcon className="size-5" />
+                <span
+                  className="flex size-7 items-center justify-center rounded-lg bg-primary text-[0.7rem] font-bold text-primary-contrast sm:size-8 sm:text-xs"
+                  aria-hidden
+                >
+                  U
+                </span>
+                <span className="sm:text-lg">UGIS</span>
               </Link>
+              <div className="flex items-center gap-1 sm:gap-1.5">
+                <TopNav />
+
+                {/* Separates navigation from the account-level controls. */}
+                <span
+                  className="mx-1 hidden h-6 w-px bg-border sm:block"
+                  aria-hidden
+                />
+
+                <ThemeToggle />
+                <Link
+                  href="/profile"
+                  aria-label="Profile"
+                  title="Profile"
+                  className={iconButtonClass}
+                >
+                  <UserIcon className="size-5" />
+                </Link>
+              </div>
+            </nav>
+          </header>
+
+          <main className="flex flex-1 flex-col">{children}</main>
+
+          <footer className="border-t border-border">
+            <div className="container-page py-6 text-center text-xs text-muted">
+              <p>
+                UGIS — citizen-led civic reporting for Bangalore. Built with
+                OpenStreetMap data.
+              </p>
             </div>
-          </nav>
-        </header>
+          </footer>
 
-        <main className="flex flex-1 flex-col">{children}</main>
-
-        <footer className="border-t border-border">
-          <div className="container-page py-6 text-center text-xs text-muted">
-            <p>
-              UGIS — citizen-led civic reporting for Bangalore. Built with
-              OpenStreetMap data.
-            </p>
-          </div>
-        </footer>
-
-        <BottomNav />
+          <BottomNav />
+        </AuthProvider>
       </body>
     </html>
   );

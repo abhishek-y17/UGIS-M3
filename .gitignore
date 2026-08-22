@@ -44,6 +44,12 @@ docs/PROCESS.md
 # Locally stored report photos (Phase 1.3 dev storage)
 backend/uploads/
 
+# Seed admin account credentials (Phase 7) — generated locally, never committed
+backend/admin-credentials.txt
+
+# Local dev/test account credentials (admin + e2e tester) — never committed
+CREDENTIALS.md
+
 # OS
 .DS_Store
 Thumbs.db

@@ -53,9 +53,11 @@ public interface PointsLedgerRepository extends JpaRepository<PointsLedger, UUID
 	 */
 	@Query(value = """
 			WITH totals AS (
-			    SELECT user_id, SUM(points) AS total
-			    FROM points_ledger
-			    GROUP BY user_id
+			    SELECT l.user_id, SUM(l.points) AS total
+			    FROM points_ledger l
+			    JOIN users u ON u.id = l.user_id
+			    WHERE u.role <> 'ADMIN'
+			    GROUP BY l.user_id
 			)
 			SELECT u.id            AS "userId",
 			       u.name          AS "displayName",
@@ -68,7 +70,12 @@ public interface PointsLedgerRepository extends JpaRepository<PointsLedger, UUID
 			""", nativeQuery = true)
 	List<LeaderboardRow> overall(@Param("limit") int limit, @Param("offset") int offset);
 
-	@Query(value = "SELECT count(DISTINCT user_id) FROM points_ledger", nativeQuery = true)
+	@Query(value = """
+			SELECT count(DISTINCT l.user_id)
+			FROM points_ledger l
+			JOIN users u ON u.id = l.user_id
+			WHERE u.role <> 'ADMIN'
+			""", nativeQuery = true)
 	long countOverall();
 
 	/**
@@ -95,7 +102,9 @@ public interface PointsLedgerRepository extends JpaRepository<PointsLedger, UUID
 			    FROM points_ledger l
 			    JOIN complaints c ON c.id = l.related_complaint_id
 			    JOIN wards w      ON w.id = c.ward_id
+			    JOIN users u      ON u.id = l.user_id
 			    WHERE w.corporation_id || '-' || w.zone = :zoneKey
+			      AND u.role <> 'ADMIN'
 			    GROUP BY l.user_id
 			)
 			SELECT u.id    AS "userId",
@@ -115,7 +124,9 @@ public interface PointsLedgerRepository extends JpaRepository<PointsLedger, UUID
 			FROM points_ledger l
 			JOIN complaints c ON c.id = l.related_complaint_id
 			JOIN wards w      ON w.id = c.ward_id
+			JOIN users u      ON u.id = l.user_id
 			WHERE w.corporation_id || '-' || w.zone = :zoneKey
+			  AND u.role <> 'ADMIN'
 			""", nativeQuery = true)
 	long countByZone(@Param("zoneKey") String zoneKey);
 
@@ -125,7 +136,9 @@ public interface PointsLedgerRepository extends JpaRepository<PointsLedger, UUID
 			    SELECT l.user_id, SUM(l.points) AS total
 			    FROM points_ledger l
 			    JOIN complaints c ON c.id = l.related_complaint_id
+			    JOIN users u      ON u.id = l.user_id
 			    WHERE c.ward_id = :wardId
+			      AND u.role <> 'ADMIN'
 			    GROUP BY l.user_id
 			)
 			SELECT u.id    AS "userId",
@@ -144,7 +157,9 @@ public interface PointsLedgerRepository extends JpaRepository<PointsLedger, UUID
 			SELECT count(DISTINCT l.user_id)
 			FROM points_ledger l
 			JOIN complaints c ON c.id = l.related_complaint_id
+			JOIN users u      ON u.id = l.user_id
 			WHERE c.ward_id = :wardId
+			  AND u.role <> 'ADMIN'
 			""", nativeQuery = true)
 	long countByWard(@Param("wardId") UUID wardId);
 }

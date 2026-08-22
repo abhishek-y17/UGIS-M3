@@ -7,6 +7,8 @@ import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.lang.NonNull;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -18,10 +20,9 @@ import com.ugis.backend.cleanup.dto.AdminCleanupSummary;
 
 /**
  * Manual verification queue (roadmap Phase 5, no CV yet — a human looks at
- * the proof photo). Every path under {@code /api/admin/**} is gated by
- * {@link com.ugis.backend.config.AdminKeyInterceptor}, not by anything in this
- * class — see that class and {@code docs/PROCESS.md} for why a shared key,
- * not real auth, is the v1 stopgap.
+ * the proof photo). Every path under {@code /api/admin/**} requires
+ * {@code ROLE_ADMIN} — see {@code SecurityConfig} and
+ * {@code SupabaseJwtAuthenticationConverter} — not anything in this class.
  */
 @RestController
 @RequestMapping("/api/admin/cleanups")
@@ -53,8 +54,8 @@ public class AdminCleanupController {
 
 	/** Verify: complaint -> RESOLVED, cleanup -> VERIFIED, points awarded. */
 	@PostMapping("/{cleanupId}/verify")
-	public AdminCleanupSummary verify(@PathVariable @NonNull UUID cleanupId) {
-		return service.verify(cleanupId);
+	public AdminCleanupSummary verify(@PathVariable @NonNull UUID cleanupId, @AuthenticationPrincipal Jwt jwt) {
+		return service.verify(cleanupId, jwt);
 	}
 
 	/** Reject: complaint -> REPORTED (re-acceptable), cleanup -> REJECTED, no points. */

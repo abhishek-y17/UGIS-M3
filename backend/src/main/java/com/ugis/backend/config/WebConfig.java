@@ -6,7 +6,6 @@ import java.nio.file.Paths;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.lang.NonNull;
 import org.springframework.web.servlet.config.annotation.CorsRegistry;
-import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
@@ -21,19 +20,11 @@ import com.ugis.backend.storage.StorageProperties;
 public class WebConfig implements WebMvcConfigurer {
 
 	private final StorageProperties storage;
-	private final AdminProperties admin;
 	private final CorsProperties cors;
 
-	public WebConfig(StorageProperties storage, AdminProperties admin, CorsProperties cors) {
+	public WebConfig(StorageProperties storage, CorsProperties cors) {
 		this.storage = storage;
-		this.admin = admin;
 		this.cors = cors;
-	}
-
-	/** Every admin endpoint sits behind the shared-key gate — see {@link AdminKeyInterceptor}. */
-	@Override
-	public void addInterceptors(@NonNull InterceptorRegistry registry) {
-		registry.addInterceptor(new AdminKeyInterceptor(admin)).addPathPatterns("/api/admin/**");
 	}
 
 	/**

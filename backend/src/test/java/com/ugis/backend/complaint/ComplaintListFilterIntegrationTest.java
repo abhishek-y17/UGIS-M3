@@ -15,6 +15,7 @@ import com.ugis.backend.complaint.dto.ComplaintResponse;
 import com.ugis.backend.complaint.dto.ComplaintSummary;
 import com.ugis.backend.complaint.dto.CreateComplaintRequest;
 import com.ugis.backend.support.AbstractIntegrationTest;
+import com.ugis.backend.support.TestJwts;
 import com.ugis.backend.ward.WardRepository;
 
 /**
@@ -57,7 +58,7 @@ class ComplaintListFilterIntegrationTest extends AbstractIntegrationTest {
 
 	private static CreateComplaintRequest request(double lat, double lng, String description) {
 		return new CreateComplaintRequest(
-				description, IssueType.POTHOLE, lat, lng, "Test address", null, null, null);
+				description, IssueType.POTHOLE, lat, lng, "Test address", null);
 	}
 
 	private static Pageable pageable() {
@@ -67,9 +68,11 @@ class ComplaintListFilterIntegrationTest extends AbstractIntegrationTest {
 	@Test
 	void wardFilterReturnsOnlyThatWardsReports() {
 		ComplaintResponse inWardA = complaintService.create(
-				request(ZONE_A_LAT, ZONE_A_LNG, "A description long enough for the ten character minimum."));
+				request(ZONE_A_LAT, ZONE_A_LNG, "A description long enough for the ten character minimum."),
+				TestJwts.newUser());
 		complaintService.create(
-				request(ZONE_B_LAT, ZONE_B_LNG, "A different report in an entirely different ward."));
+				request(ZONE_B_LAT, ZONE_B_LNG, "A different report in an entirely different ward."),
+				TestJwts.newUser());
 
 		UUID wardAId = wards.findIdContaining(ZONE_A_LNG, ZONE_A_LAT)
 				.orElseThrow(() -> new IllegalStateException("Test fixture assumes this point resolves to a ward"));
@@ -85,9 +88,11 @@ class ComplaintListFilterIntegrationTest extends AbstractIntegrationTest {
 	@Test
 	void zoneFilterReturnsOnlyThatZonesReports() {
 		ComplaintResponse inZoneA = complaintService.create(
-				request(ZONE_A_LAT, ZONE_A_LNG, "A report filed inside zone A for this test."));
+				request(ZONE_A_LAT, ZONE_A_LNG, "A report filed inside zone A for this test."),
+				TestJwts.newUser());
 		ComplaintResponse inZoneB = complaintService.create(
-				request(ZONE_B_LAT, ZONE_B_LNG, "A report filed inside zone B for this test."));
+				request(ZONE_B_LAT, ZONE_B_LNG, "A report filed inside zone B for this test."),
+				TestJwts.newUser());
 
 		Page<ComplaintSummary> zoneAPage = complaintService.list(null, null, ZONE_A_KEY, pageable());
 		Page<ComplaintSummary> zoneBPage = complaintService.list(null, null, ZONE_B_KEY, pageable());
@@ -103,7 +108,8 @@ class ComplaintListFilterIntegrationTest extends AbstractIntegrationTest {
 	@Test
 	void wardIdWinsWhenBothWardAndZoneAreSupplied() {
 		ComplaintResponse inWardA = complaintService.create(
-				request(ZONE_A_LAT, ZONE_A_LNG, "Disambiguation test report for the ward-wins rule."));
+				request(ZONE_A_LAT, ZONE_A_LNG, "Disambiguation test report for the ward-wins rule."),
+				TestJwts.newUser());
 
 		UUID wardAId = wards.findIdContaining(ZONE_A_LNG, ZONE_A_LAT)
 				.orElseThrow(() -> new IllegalStateException("Test fixture assumes this point resolves to a ward"));

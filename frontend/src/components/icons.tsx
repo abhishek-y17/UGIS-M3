@@ -216,3 +216,34 @@ export function RoadSignIcon(props: SVGProps<SVGSVGElement>) {
     </Icon>
   );
 }
+
+/** A padlock — login and account-gated actions. */
+export function LockIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon {...props}>
+      <rect x="4.5" y="11" width="15" height="9.5" rx="2" />
+      <path d="M7.5 11V7.5a4.5 4.5 0 0 1 9 0V11" />
+    </Icon>
+  );
+}
+
+/** A shield — the admin role. */
+export function ShieldIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon {...props}>
+      <path d="M12 3 4.5 6v6c0 4.5 3 8 7.5 9 4.5-1 7.5-4.5 7.5-9V6z" />
+      <path d="m9 12 2 2 4-4" />
+    </Icon>
+  );
+}
+
+/** A logout arrow. */
+export function LogOutIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon {...props}>
+      <path d="M9 21H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3" />
+      <path d="M16 17 21 12 16 7" />
+      <path d="M21 12H9" />
+    </Icon>
+  );
+}

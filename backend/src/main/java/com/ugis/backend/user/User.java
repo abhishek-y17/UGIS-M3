@@ -3,8 +3,13 @@ package com.ugis.backend.user;
 import java.time.Instant;
 import java.util.UUID;
 
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
@@ -12,6 +17,12 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
+/**
+ * A registered account (Phase 7 — see docs/AuthDesign.md). Identity is the
+ * Supabase UID; there is no local password and no other way to authenticate
+ * as this row. Every action that used to accept a typed phone number now
+ * requires the account this row represents — see {@link AccountService}.
+ */
 @Entity
 @Table(name = "users")
 @Getter
@@ -23,17 +34,27 @@ public class User {
 	@GeneratedValue
 	private UUID id;
 
+	/** The {@code sub} claim of every JWT Supabase issues for this person. */
+	@Column(name = "supabase_uid", nullable = false, unique = true)
+	private UUID supabaseUid;
+
+	@Column(nullable = false, length = 320, unique = true)
+	private String email;
+
 	@Column(nullable = false, length = 120)
 	private String name;
 
-	@Column(nullable = false, length = 20, unique = true)
-	private String phone;
+	@Enumerated(EnumType.STRING)
+	@JdbcTypeCode(SqlTypes.NAMED_ENUM)
+	@Column(nullable = false, columnDefinition = "user_role")
+	private UserRole role = UserRole.USER;
 
 	@Column(name = "created_at", nullable = false, insertable = false, updatable = false)
 	private Instant createdAt;
 
-	public User(String name, String phone) {
+	public User(UUID supabaseUid, String email, String name) {
+		this.supabaseUid = supabaseUid;
+		this.email = email;
 		this.name = name;
-		this.phone = phone;
 	}
 }

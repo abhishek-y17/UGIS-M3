@@ -320,8 +320,8 @@ export function LeaderboardView() {
           ))}
         </dl>
         <p className="mt-3 text-xs leading-relaxed text-muted">
-          Reports filed without a phone number stay anonymous and earn no
-          points — there is no account to credit them to.
+          Submitting a report requires an account, so every report earns
+          points for whoever filed it.
         </p>
       </Card>
     </div>

@@ -1,5 +1,20 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { E2E_TEST_EMAIL, E2E_TEST_PASSWORD } from "./global-setup";
+
+/**
+ * Logs in through the real `/login` form (Phase 7 — reporting and cleanup
+ * flows are authenticated now). `global-setup.ts` guarantees this account
+ * exists before the suite starts.
+ */
+async function loginAsTestUser(page: Page) {
+  await page.goto("/login");
+  await page.locator("#login-email").fill(E2E_TEST_EMAIL);
+  await page.locator("#login-password").fill(E2E_TEST_PASSWORD);
+  await page.getByRole("button", { name: "Log in" }).click();
+  await page.waitForURL((url) => !url.pathname.startsWith("/login"), { timeout: 10_000 });
+}
+
 /** The slice of the MapLibre instance the map tests assert against. */
 type MapHandle = {
   isStyleLoaded(): boolean;
@@ -81,7 +96,7 @@ test.describe("navigation and static routes", () => {
     await page.getByRole("link", { name: "Profile" }).click();
     await expect(page).toHaveURL(/\/profile$/);
     await expect(
-      page.getByRole("heading", { name: /accounts are on the way/i }),
+      page.getByRole("heading", { name: /you.re not logged in/i }),
     ).toBeVisible();
   });
 
@@ -311,6 +326,10 @@ test.describe("tracking lookup validation", () => {
 });
 
 test.describe("full report → track loop", () => {
+  test.beforeEach(async ({ page }) => {
+    await loginAsTestUser(page);
+  });
+
   test.use({
     permissions: ["geolocation"],
     geolocation: MG_ROAD,
@@ -456,6 +475,9 @@ test.describe("full report → track loop", () => {
 
 test.describe("geolocation denied", () => {
   test.use({ permissions: [] });
+  test.beforeEach(async ({ page }) => {
+    await loginAsTestUser(page);
+  });
 
   test("falls back to the map instead of dead-ending", async ({ page }) => {
     await page.goto("/report");
@@ -510,6 +532,10 @@ test.describe("geolocation denied", () => {
 });
 
 test.describe("insecure origin", () => {
+  test.beforeEach(async ({ page }) => {
+    await loginAsTestUser(page);
+  });
+
   /**
    * Opening the app by LAN IP over plain HTTP — the normal way to try it on a
    * phone — is not a secure context, so the browser refuses geolocation and
@@ -570,6 +596,10 @@ test.describe("insecure origin", () => {
  * the second become load-bearing.
  */
 test.describe("location picker", () => {
+  test.beforeEach(async ({ page }) => {
+    await loginAsTestUser(page);
+  });
+
   test.use({ permissions: ["geolocation"], geolocation: MG_ROAD });
 
   /** Reads the three lines the panel is supposed to show together. */
@@ -872,14 +902,12 @@ test.describe("leaderboard", () => {
       await expect(page.getByTestId(`leaderboard-tab-${key}`)).toBeVisible();
     }
 
-    // With no points awarded, the board must explain itself rather than render
-    // an empty box that reads as a failure.
-    await expect(page.getByText(/no points awarded yet/i)).toBeVisible();
-
-    // The rules are stated on the page, including the part that costs us:
-    // anonymous reports earn nothing.
+    // The rules are stated on the page. Not asserting the overall board is
+    // empty here — reporting is authenticated now (Phase 7), so the shared
+    // e2e test account genuinely accumulates real points across this whole
+    // suite; the zone-scoped test below is what proves the honest-empty-state
+    // UI, using a zone none of the report-creating tests ever touch.
     await expect(page.getByText(/filing a report earns 10 points/i)).toBeVisible();
-    await expect(page.getByText(/without a phone number/i)).toBeVisible();
 
     expect(problems, problems.join("\n")).toEqual([]);
   });
@@ -927,8 +955,25 @@ test.describe("leaderboard", () => {
       .poll(async () => select.locator("option").count())
       .toBeGreaterThan(1);
 
-    const value = await select.locator("option").nth(1).getAttribute("value");
-    await select.selectOption(value!);
+    // Every report this suite creates is at MG_ROAD, which resolves to zone
+    // key "1-Zone1" (corporationId "1", C.V. Raman Nagar) — picking any other
+    // zone guarantees a genuinely empty board regardless of how many reports
+    // the shared e2e test account has filed elsewhere in the suite (Phase 7:
+    // reporting is authenticated, so that account's points are real and
+    // accumulate run over run).
+    const MG_ROAD_ZONE_KEY = "1-Zone1";
+    const options = select.locator("option");
+    const count = await options.count();
+    let value: string | null = null;
+    for (let i = 1; i < count; i++) {
+      const candidate = await options.nth(i).getAttribute("value");
+      if (candidate && candidate !== MG_ROAD_ZONE_KEY) {
+        value = candidate;
+        break;
+      }
+    }
+    if (!value) throw new Error(`No zone other than ${MG_ROAD_ZONE_KEY} was available to select.`);
+    await select.selectOption(value);
 
     // Empty, because nobody has earned points there — but reached without error.
     await expect(page.getByText(/no points awarded yet/i)).toBeVisible();
@@ -1034,6 +1079,9 @@ test.describe("API contract", () => {
 
 test.describe("back navigation", () => {
   test("back button returns to the previous page", async ({ page }) => {
+    // Logged in — reporting is authenticated now (Phase 7), so a logged-out
+    // visitor following this exact link lands on /login, not /report.
+    await loginAsTestUser(page);
     await page.goto("/");
     await page.getByRole("link", { name: "Report an issue" }).first().click();
     await expect(page).toHaveURL(/\/report$/);
@@ -1043,8 +1091,11 @@ test.describe("back navigation", () => {
   });
 
   test("back button falls back when opened directly", async ({ page }) => {
-    // No in-app history: a deep link, QR scan, or refresh.
-    await page.goto("/report");
+    // No in-app history: a deep link, QR scan, or refresh. /track rather
+    // than /report — this is BackButton's generic fallback logic, not
+    // report-specific behavior, and /report now redirects a logged-out
+    // visitor client-side (Phase 7), which races this exact click.
+    await page.goto("/track");
     await page.getByRole("button", { name: "Back" }).click();
     await expect(page).toHaveURL(/\/$/);
   });
@@ -1137,6 +1188,10 @@ test.describe("theme", () => {
 });
 
 test.describe("photo picker", () => {
+  test.beforeEach(async ({ page }) => {
+    await loginAsTestUser(page);
+  });
+
   test("offers both camera and gallery paths", async ({ page }) => {
     await page.goto("/report");
 
@@ -1182,6 +1237,10 @@ test.describe("photo picker", () => {
 });
 
 test.describe("issue selection", () => {
+  test.beforeEach(async ({ page }) => {
+    await loginAsTestUser(page);
+  });
+
   test("tapping a type selects it and deselects the previous", async ({
     page,
   }) => {
@@ -1716,6 +1775,7 @@ test.describe("responsive layout", () => {
 
   test("primary actions stay reachable on a small phone", async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 640 });
+    await loginAsTestUser(page);
     await page.goto("/report");
 
     const submit = page.getByRole("button", { name: "Submit report" });

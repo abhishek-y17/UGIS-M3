@@ -10,6 +10,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -28,6 +29,7 @@ import com.ugis.backend.points.PointsLedger;
 import com.ugis.backend.points.PointsLedgerRepository;
 import com.ugis.backend.storage.PhotoStorage;
 import com.ugis.backend.support.AbstractIntegrationTest;
+import com.ugis.backend.support.TestJwts;
 
 /**
  * Roadmap Phase 5 — the full cleanup loop: accept, submit proof, admin
@@ -40,6 +42,11 @@ import com.ugis.backend.support.AbstractIntegrationTest;
  * returns. {@link PhotoStorage} is mocked so the test exercises status
  * transitions and the ledger, not the local-disk photo pipeline (which has no
  * coverage yet — a separate, already known gap, see docs/PROCESS.md).
+ *
+ * <p>Phase 7 made every actor here authenticated — {@code report}, {@code
+ * accept} and {@code submitProof} each take the caller's {@link Jwt} instead
+ * of a typed phone number, built with {@link TestJwts} the same way
+ * {@code SupabaseJwtVerificationTest} proves the real decoder accepts one.
  */
 class CleanupFlowIntegrationTest extends AbstractIntegrationTest {
 
@@ -64,20 +71,22 @@ class CleanupFlowIntegrationTest extends AbstractIntegrationTest {
 	@MockitoBean
 	private PhotoStorage photoStorage;
 
-	private static CreateComplaintRequest reportRequest(String reporterPhone) {
+	private static CreateComplaintRequest reportRequest() {
 		return new CreateComplaintRequest(
 				"A description long enough to satisfy the ten character minimum.",
 				IssueType.GARBAGE,
 				MG_ROAD_LAT,
 				MG_ROAD_LNG,
 				"Test address",
-				null,
-				reporterPhone == null ? null : "Test Reporter",
-				reporterPhone);
+				null);
 	}
 
 	private static MultipartFile fakeProofPhoto() {
 		return new MockMultipartFile("file", "proof.jpg", "image/jpeg", new byte[] { 1, 2, 3 });
+	}
+
+	private static Jwt owner(String name) {
+		return TestJwts.of(UUID.randomUUID(), name.toLowerCase().replace(' ', '.') + "@example.test", name);
 	}
 
 	private List<PointsLedger> ledgerRowsFor(UUID complaintId) {
@@ -88,8 +97,7 @@ class CleanupFlowIntegrationTest extends AbstractIntegrationTest {
 
 	/**
 	 * Only the two cleanup-resolution awards — excludes REPORT_SUBMITTED, which
-	 * already posts at creation time whenever the reporter has a phone number
-	 * and is irrelevant to what these tests check.
+	 * already posts at creation time and is irrelevant to what these tests check.
 	 */
 	private List<PointsLedger> resolutionAwardsFor(UUID complaintId) {
 		return ledgerRowsFor(complaintId).stream()
@@ -102,29 +110,32 @@ class CleanupFlowIntegrationTest extends AbstractIntegrationTest {
 	void fullLoop_acceptProofVerify_awardsOwnerAndReporterOnlyAtVerification() {
 		when(photoStorage.store(any())).thenReturn("/uploads/test/proof.jpg");
 
-		ComplaintResponse report = complaintService.create(reportRequest("+919000000101"));
+		ComplaintResponse report = complaintService.create(reportRequest(), TestJwts.newUser());
 		UUID complaintId = complaints.findByTrackingId(report.trackingId()).orElseThrow().getId();
 
+		Jwt ownerJwt = owner("Test Owner");
+
 		// Accept: locks the complaint, moves it to IN_PROGRESS. No points yet.
-		CleanupInfo accepted = cleanupService.accept(report.trackingId(),
-				new AcceptCleanupRequest("Test Owner", "+919000000102", null));
+		CleanupInfo accepted = cleanupService.accept(
+				report.trackingId(), new AcceptCleanupRequest(null), ownerJwt);
 		assertThat(accepted.status()).isEqualTo(CleanupStatus.ACCEPTED);
 		assertThat(complaints.findById(complaintId).orElseThrow().getStatus())
 				.isEqualTo(ComplaintStatus.IN_PROGRESS);
 		assertThat(resolutionAwardsFor(complaintId)).isEmpty();
 
-		// Proof: owner re-identifies by the same phone. Still no points.
-		CleanupInfo submitted = cleanupService.submitProof(report.trackingId(), "+919000000102",
-				fakeProofPhoto(), "Alice, Bob", 3);
+		// Proof: owner re-identifies via the same JWT. Still no points.
+		CleanupInfo submitted = cleanupService.submitProof(report.trackingId(), ownerJwt,
+				fakeProofPhoto(), "Alice, Bob");
 		assertThat(submitted.status()).isEqualTo(CleanupStatus.PROOF_SUBMITTED);
 		assertThat(submitted.participantNames()).isEqualTo("Alice, Bob");
-		assertThat(submitted.participantCount()).isEqualTo(3);
+		// N names = N participants, always — see CleanupService#submitProof.
+		assertThat(submitted.participantCount()).isEqualTo(2);
 		assertThat(resolutionAwardsFor(complaintId)).isEmpty();
 
 		Cleanup cleanup = cleanups.findFirstByComplaint_IdOrderByAcceptedAtDesc(complaintId).orElseThrow();
 
 		// Verify: the only step that resolves the complaint and touches the ledger.
-		AdminCleanupSummary verified = cleanupService.verify(cleanup.getId());
+		AdminCleanupSummary verified = cleanupService.verify(cleanup.getId(), TestJwts.newUser());
 		assertThat(verified.proofPhotoUrl()).isEqualTo("/uploads/test/proof.jpg");
 
 		Complaint resolved = complaints.findById(complaintId).orElseThrow();
@@ -155,12 +166,12 @@ class CleanupFlowIntegrationTest extends AbstractIntegrationTest {
 	void rejection_reopensTheComplaintAndAwardsNothing() {
 		when(photoStorage.store(any())).thenReturn("/uploads/test/proof.jpg");
 
-		ComplaintResponse report = complaintService.create(reportRequest("+919000000103"));
+		ComplaintResponse report = complaintService.create(reportRequest(), TestJwts.newUser());
 		UUID complaintId = complaints.findByTrackingId(report.trackingId()).orElseThrow().getId();
 
-		cleanupService.accept(report.trackingId(),
-				new AcceptCleanupRequest("Test Owner", "+919000000104", null));
-		cleanupService.submitProof(report.trackingId(), "+919000000104", fakeProofPhoto(), null, null);
+		Jwt ownerJwt = owner("Test Owner");
+		cleanupService.accept(report.trackingId(), new AcceptCleanupRequest(null), ownerJwt);
+		cleanupService.submitProof(report.trackingId(), ownerJwt, fakeProofPhoto(), null);
 		Cleanup cleanup = cleanups.findFirstByComplaint_IdOrderByAcceptedAtDesc(complaintId).orElseThrow();
 
 		cleanupService.reject(cleanup.getId());
@@ -176,18 +187,19 @@ class CleanupFlowIntegrationTest extends AbstractIntegrationTest {
 	void aRejectedComplaintCanBeAcceptedAgain() {
 		when(photoStorage.store(any())).thenReturn("/uploads/test/proof.jpg");
 
-		ComplaintResponse report = complaintService.create(reportRequest(null));
+		ComplaintResponse report = complaintService.create(reportRequest(), TestJwts.newUser());
 		String trackingId = report.trackingId();
 
-		cleanupService.accept(trackingId, new AcceptCleanupRequest("First Owner", "+919000000105", null));
-		cleanupService.submitProof(trackingId, "+919000000105", fakeProofPhoto(), null, null);
+		Jwt firstOwner = owner("First Owner");
+		cleanupService.accept(trackingId, new AcceptCleanupRequest(null), firstOwner);
+		cleanupService.submitProof(trackingId, firstOwner, fakeProofPhoto(), null);
 		UUID complaintId = complaints.findByTrackingId(trackingId).orElseThrow().getId();
 		Cleanup first = cleanups.findFirstByComplaint_IdOrderByAcceptedAtDesc(complaintId).orElseThrow();
 		cleanupService.reject(first.getId());
 
 		// A second owner can now lock the same, reopened complaint.
-		CleanupInfo second = cleanupService.accept(trackingId,
-				new AcceptCleanupRequest("Second Owner", "+919000000106", null));
+		CleanupInfo second = cleanupService.accept(
+				trackingId, new AcceptCleanupRequest(null), owner("Second Owner"));
 		assertThat(second.ownerName()).isEqualTo("Second Owner");
 		assertThat(cleanups.findAll().stream().filter(c -> c.getComplaint().getId().equals(complaintId)).count())
 				.isEqualTo(2);
@@ -195,14 +207,12 @@ class CleanupFlowIntegrationTest extends AbstractIntegrationTest {
 
 	@Test
 	void aSecondOwnerCannotAcceptAnAlreadyLockedComplaint() {
-		ComplaintResponse report = complaintService.create(reportRequest(null));
+		ComplaintResponse report = complaintService.create(reportRequest(), TestJwts.newUser());
 
-		cleanupService.accept(report.trackingId(),
-				new AcceptCleanupRequest("First Owner", "+919000000107", null));
+		cleanupService.accept(report.trackingId(), new AcceptCleanupRequest(null), owner("First Owner"));
 
 		org.assertj.core.api.Assertions.assertThatThrownBy(() ->
-				cleanupService.accept(report.trackingId(),
-						new AcceptCleanupRequest("Second Owner", "+919000000108", null)))
+				cleanupService.accept(report.trackingId(), new AcceptCleanupRequest(null), owner("Second Owner")))
 				.isInstanceOf(com.ugis.backend.common.ConflictException.class);
 	}
 
@@ -210,16 +220,16 @@ class CleanupFlowIntegrationTest extends AbstractIntegrationTest {
 	void selfResolution_isAllowedInV1_andPaysBothAwardsToTheSamePerson() {
 		when(photoStorage.store(any())).thenReturn("/uploads/test/proof.jpg");
 
-		String phone = "+919000000109";
-		ComplaintResponse report = complaintService.create(reportRequest(phone));
+		Jwt reporter = owner("Test Reporter");
+		ComplaintResponse report = complaintService.create(reportRequest(), reporter);
 		UUID complaintId = complaints.findByTrackingId(report.trackingId()).orElseThrow().getId();
 
-		// The reporter locks and cleans their own report.
-		cleanupService.accept(report.trackingId(), new AcceptCleanupRequest("Test Reporter", phone, null));
-		cleanupService.submitProof(report.trackingId(), phone, fakeProofPhoto(), null, null);
+		// The reporter locks and cleans their own report — same JWT both times.
+		cleanupService.accept(report.trackingId(), new AcceptCleanupRequest(null), reporter);
+		cleanupService.submitProof(report.trackingId(), reporter, fakeProofPhoto(), null);
 		Cleanup cleanup = cleanups.findFirstByComplaint_IdOrderByAcceptedAtDesc(complaintId).orElseThrow();
 
-		cleanupService.verify(cleanup.getId());
+		cleanupService.verify(cleanup.getId(), TestJwts.newUser());
 
 		List<PointsLedger> awards = resolutionAwardsFor(complaintId);
 		assertThat(awards).hasSize(2);

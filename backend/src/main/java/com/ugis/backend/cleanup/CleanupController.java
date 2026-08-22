@@ -3,6 +3,8 @@ package com.ugis.backend.cleanup;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -33,27 +35,28 @@ public class CleanupController {
 		this.service = service;
 	}
 
-	/** Lock this complaint to a verified (phone-identified) account. */
+	/** Lock this complaint to the caller's account. Authenticated only (Phase 7). */
 	@PostMapping("/accept")
 	public ResponseEntity<CleanupInfo> accept(
 			@PathVariable String trackingId,
-			@Valid @RequestBody AcceptCleanupRequest request) {
-		return ResponseEntity.status(HttpStatus.CREATED).body(service.accept(trackingId, request));
+			@Valid @RequestBody AcceptCleanupRequest request,
+			@AuthenticationPrincipal Jwt jwt) {
+		return ResponseEntity.status(HttpStatus.CREATED).body(service.accept(trackingId, request, jwt));
 	}
 
 	/**
-	 * The owner submits proof. {@code phone} re-identifies the caller as the
-	 * owner — there is no session to check instead. Participant fields are
-	 * optional, free text, and never earn points — see PointsAction.
+	 * The owner submits proof. {@code participantNames} is optional, free text,
+	 * and never earns points — see PointsAction. The participant count is not
+	 * accepted from the client at all; it is always derived server-side from
+	 * the names list (see {@code CleanupService}), so the two can never disagree.
 	 */
 	@PostMapping(path = "/proof", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
 	public CleanupInfo submitProof(
 			@PathVariable String trackingId,
-			@RequestParam String phone,
+			@AuthenticationPrincipal Jwt jwt,
 			@RequestParam("file") MultipartFile file,
-			@RequestParam(required = false) String participantNames,
-			@RequestParam(required = false) Integer participantCount) {
-		return service.submitProof(trackingId, phone, file, participantNames, participantCount);
+			@RequestParam(required = false) String participantNames) {
+		return service.submitProof(trackingId, jwt, file, participantNames);
 	}
 
 	/** The latest cleanup attempt on this complaint, or 204 if there has never been one. */

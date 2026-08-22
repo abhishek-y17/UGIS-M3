@@ -6,7 +6,6 @@ import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 /**
@@ -44,11 +43,5 @@ public record CreateComplaintRequest(
 		 * on it beyond storing it as the address.
 		 */
 		@Size(max = 500, message = "Address is too long")
-		String geocodedAddress,
-
-		@Size(max = 120, message = "Name is too long")
-		String reporterName,
-
-		@Pattern(regexp = "^$|^\\+?[0-9]{10,15}$", message = "Enter a valid phone number")
-		String reporterPhone) {
+		String geocodedAddress) {
 }

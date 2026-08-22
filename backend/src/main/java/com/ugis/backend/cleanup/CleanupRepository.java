@@ -23,4 +23,7 @@ public interface CleanupRepository extends JpaRepository<Cleanup, UUID> {
 
 	/** The admin queue: proofs waiting for a human to look at them, oldest first. */
 	Page<Cleanup> findByStatusOrderBySubmittedAtAsc(CleanupStatus status, Pageable pageable);
+
+	/** 7.5 — one citizen's own cleanups, newest first, for the profile's "my activity" view. */
+	Page<Cleanup> findAllByOwner_IdOrderByAcceptedAtDesc(UUID ownerId, Pageable pageable);
 }

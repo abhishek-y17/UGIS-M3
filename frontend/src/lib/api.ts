@@ -3,8 +3,12 @@
  *
  * Every call funnels through `request()` so error handling is identical
  * everywhere: the backend's `{message, fieldErrors}` shape is turned into an
- * `ApiError` the UI can render inline.
+ * `ApiError` the UI can render inline. `request()` also attaches the current
+ * Supabase session's access token when one exists (Phase 7) — unconditionally,
+ * since a token on a public GET is harmless and the backend only checks it on
+ * routes that require it.
  */
+import { supabase } from "./supabase";
 
 /**
  * In the browser the API is same-origin: `next.config.ts` rewrites `/api/*` to
@@ -40,6 +44,8 @@ export type Complaint = {
   latitude: number;
   longitude: number;
   addressText: string | null;
+  /** e.g. "Ward 25 — Ashokanagar, West Zone 1" — null outside every ward, or not yet routed. */
+  wardLabel: string | null;
   photoUrls: string[];
   createdAt: string;
   updatedAt: string;
@@ -52,6 +58,7 @@ export type ComplaintSummary = {
   latitude: number;
   longitude: number;
   addressText: string | null;
+  wardLabel: string | null;
   thumbnailUrl: string | null;
   createdAt: string;
 };
@@ -78,8 +85,6 @@ export type CreateComplaintInput = {
    * typed landmark.
    */
   geocodedAddress?: string;
-  reporterName?: string;
-  reporterPhone?: string;
 };
 
 export class ApiError extends Error {
@@ -112,14 +117,21 @@ type RequestOptions = {
   cache?: RequestCache;
 };
 
-/** Exported so `admin.ts` can reuse the same error handling for the admin-key header. */
+/** Exported so `admin.ts` can reuse the same error handling. */
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const headers = { ...options.headers };
+  // getSession() reads from memory/localStorage and only hits the network
+  // when a refresh is actually due, so this stays cheap on every call.
+  const { data } = await supabase.auth.getSession();
+  const token = data.session?.access_token;
+  if (token) headers.Authorization = `Bearer ${token}`;
+
   let res: Response;
   try {
     res = await fetch(`${API_BASE}${path}`, {
       method: options.method ?? "GET",
       body: options.body,
-      headers: options.headers,
+      headers,
       signal: options.signal,
       cache: options.cache,
     });
@@ -210,12 +222,28 @@ export function listComplaints(
   });
 }
 
+/** The signed-in caller's own reports (Phase 7's "my activity"). Authenticated, self-scoped. */
+export function getMyComplaints(
+  params: { page?: number; size?: number } = {},
+  signal?: AbortSignal,
+): Promise<ComplaintPage> {
+  const query = new URLSearchParams();
+  if (params.page != null) query.set("page", String(params.page));
+  if (params.size != null) query.set("size", String(params.size));
+  const qs = query.toString();
+  return request<ComplaintPage>(`/api/complaints/mine${qs ? `?${qs}` : ""}`, {
+    signal,
+    cache: "no-store",
+  });
+}
+
 export type CleanupStatus = "ACCEPTED" | "PROOF_SUBMITTED" | "VERIFIED" | "REJECTED";
 
 export type CleanupInfo = {
   status: CleanupStatus;
   ownerName: string;
-  plannedDate: string | null;
+  /** Owner-announced cleaning time — full date and time, ISO 8601. */
+  plannedAt: string | null;
   proofPhotoUrl: string | null;
   participantNames: string | null;
   participantCount: number | null;
@@ -225,17 +253,56 @@ export type CleanupInfo = {
 };
 
 export type AcceptCleanupInput = {
-  name: string;
-  phone: string;
-  plannedDate?: string;
+  /** ISO 8601 datetime — see CleanupInfo.plannedAt. */
+  plannedAt?: string;
 };
 
 export type SubmitCleanupProofInput = {
-  phone: string;
   file: File;
+  /**
+   * Comma-separated names. The count shown afterward is always derived from
+   * this list server-side — there is no separate count to submit, so the two
+   * can never disagree (see CleanupService).
+   */
   participantNames?: string;
-  participantCount?: number;
 };
+
+export type MyCleanupSummary = {
+  complaintTrackingId: string;
+  complaintIssueType: IssueType;
+  complaintStatus: ComplaintStatus;
+  wardLabel: string | null;
+  cleanupStatus: CleanupStatus;
+  plannedAt: string | null;
+  participantCount: number | null;
+  acceptedAt: string;
+  submittedAt: string | null;
+  verifiedAt: string | null;
+};
+
+export type MyCleanupPage = {
+  items: MyCleanupSummary[];
+  page: number;
+  size: number;
+  totalItems: number;
+  totalPages: number;
+  hasMore: boolean;
+};
+
+/** Cleanups the signed-in caller owns (Phase 7's "my activity"). Authenticated, self-scoped. */
+export function getMyCleanups(
+  params: { page?: number; size?: number } = {},
+  signal?: AbortSignal,
+): Promise<MyCleanupPage> {
+  const query = new URLSearchParams();
+  if (params.page != null) query.set("page", String(params.page));
+  if (params.size != null) query.set("size", String(params.size));
+  const qs = query.toString();
+  return request<MyCleanupPage>(`/api/cleanups/mine${qs ? `?${qs}` : ""}`, {
+    signal,
+    cache: "no-store",
+  });
+}
 
 /** The complaint's latest cleanup attempt, or `undefined` if there has never been one. */
 export function getCleanup(
@@ -270,17 +337,26 @@ export function submitCleanupProof(
   signal?: AbortSignal,
 ): Promise<CleanupInfo> {
   const form = new FormData();
-  form.append("phone", input.phone);
   form.append("file", input.file);
   if (input.participantNames) form.append("participantNames", input.participantNames);
-  if (input.participantCount != null) {
-    form.append("participantCount", String(input.participantCount));
-  }
   // Content-Type is deliberately unset — see uploadComplaintPhoto above.
   return request<CleanupInfo>(
     `/api/complaints/${encodeURIComponent(trackingId)}/cleanup/proof`,
     { method: "POST", body: form, signal },
   );
+}
+
+export type Profile = {
+  id: string;
+  email: string;
+  name: string;
+  role: "USER" | "ADMIN";
+  createdAt: string;
+};
+
+/** The logged-in caller's own account (Phase 7). Authenticated — see `request()`. */
+export function getProfile(signal?: AbortSignal): Promise<Profile> {
+  return request<Profile>("/api/profile", { signal, cache: "no-store" });
 }
 
 /**

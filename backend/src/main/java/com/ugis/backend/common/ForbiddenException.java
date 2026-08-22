@@ -1,12 +1,11 @@
 package com.ugis.backend.common;
 
 /**
- * Thrown when the caller is not allowed to perform the action; mapped to HTTP 403.
- *
- * <p>Used for two unrelated things that happen to share a status code: the
- * admin-key gate on {@code /api/admin/**}, and a cleanup-proof submission whose
- * phone number doesn't match the cleanup's owner. Neither is real
- * authentication — see {@code AdminKeyInterceptor} and {@code CleanupService}.
+ * Thrown when the caller is authenticated but not allowed to perform the
+ * action; mapped to HTTP 403. Used when a cleanup-proof submission comes from
+ * someone other than the cleanup's owner — see {@code CleanupService}.
+ * Missing/invalid authentication and insufficient role are handled by Spring
+ * Security itself (401/403) before a request ever reaches application code.
  */
 public class ForbiddenException extends RuntimeException {
 

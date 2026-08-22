@@ -9,20 +9,20 @@ import {
   type CleanupInfo,
   type ComplaintStatus,
 } from "@/lib/api";
-import { formatDate, formatDateTime } from "@/lib/format";
-import { BroomIcon } from "./icons";
+import { useAuth } from "@/lib/auth";
+import { formatDateTime } from "@/lib/format";
+import { BroomIcon, LockIcon } from "./icons";
 import { PhotoPicker } from "./PhotoPicker";
-import { Button, Card, FieldError, Label, Spinner, inputClass } from "./ui";
+import { Button, ButtonLink, Card, FieldError, Label, Spinner, inputClass } from "./ui";
 
 /**
- * The cleanup section of a complaint's track page (roadmap Phase 5, v1).
+ * The cleanup section of a complaint's track page (roadmap Phase 5/7, v1).
  *
- * There is no login, so "is this visitor the owner" can't be read from a
- * session — every state below either shows read-only information to anyone,
- * or asks for a phone number to re-identify the caller, the same bar the rest
- * of this app uses for "an account". Points never move here: accepting and
- * submitting proof only change status, exactly like the backend — the award
- * happens later, when an admin verifies, which this component can't do.
+ * Accepting and submitting proof are authenticated (Phase 7) — "is this
+ * visitor the owner" is read from the session, not a re-typed phone number.
+ * Points never move here: accepting and submitting proof only change status,
+ * exactly like the backend — the award happens later, when an admin
+ * verifies, which this component can't do.
  */
 export function CleanupCard({
   trackingId,
@@ -82,6 +82,9 @@ function Resolved({ cleanup }: { cleanup: CleanupInfo }) {
           <span className="text-muted"> · verified {formatDateTime(cleanup.verifiedAt)}</span>
         )}
       </p>
+      {cleanup.plannedAt && (
+        <p className="mt-1 text-xs text-muted">Planned for {formatDateTime(cleanup.plannedAt)}</p>
+      )}
       {(cleanup.participantNames || cleanup.participantCount != null) && (
         <p className="mt-1.5 text-sm text-muted">
           {cleanup.participantCount != null &&
@@ -109,8 +112,19 @@ function ProofSubmitted({ cleanup }: { cleanup: CleanupInfo }) {
         <span className="font-medium">{cleanup.ownerName}</span> submitted proof of cleanup —
         awaiting review.
       </p>
+      {cleanup.plannedAt && (
+        <p className="mt-1 text-xs text-muted">Planned for {formatDateTime(cleanup.plannedAt)}</p>
+      )}
       {cleanup.submittedAt && (
         <p className="mt-1 text-xs text-muted">Submitted {formatDateTime(cleanup.submittedAt)}</p>
+      )}
+      {(cleanup.participantNames || cleanup.participantCount != null) && (
+        <p className="mt-1.5 text-sm text-muted">
+          {cleanup.participantCount != null &&
+            `${cleanup.participantCount} participant${cleanup.participantCount === 1 ? "" : "s"}`}
+          {cleanup.participantCount != null && cleanup.participantNames && ": "}
+          {cleanup.participantNames}
+        </p>
       )}
       {cleanup.proofPhotoUrl && (
         // eslint-disable-next-line @next/next/no-img-element
@@ -133,11 +147,10 @@ function Locked({
   cleanup: CleanupInfo;
   onSubmitted: (next: CleanupInfo) => void;
 }) {
+  const { user, loading: authLoading } = useAuth();
   const [uploading, setUploading] = useState(false);
-  const [phone, setPhone] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [participantNames, setParticipantNames] = useState("");
-  const [participantCount, setParticipantCount] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   async function handleSubmit(e: React.FormEvent) {
@@ -150,10 +163,8 @@ function Locked({
     setUploading(true);
     try {
       const next = await submitCleanupProof(trackingId, {
-        phone,
         file,
         participantNames: participantNames.trim() || undefined,
-        participantCount: participantCount ? Number(participantCount) : undefined,
       });
       onSubmitted(next);
     } catch (err) {
@@ -163,67 +174,68 @@ function Locked({
     }
   }
 
+  const nextUrl = `/track/${encodeURIComponent(trackingId)}`;
+
   return (
     <div className="animate-fade">
+      {/* Full cleanup details — visible to anyone tracking this report, not
+          just the owner, so others can see the work is planned and join. */}
       <p className="text-sm leading-relaxed">
         Locked by <span className="font-medium">{cleanup.ownerName}</span>
       </p>
-      {cleanup.plannedDate && (
-        <p className="mt-1 text-sm text-muted">Planned for {formatDate(cleanup.plannedDate)}</p>
+      {cleanup.plannedAt && (
+        <p className="mt-1 text-sm text-muted">
+          Planned for <span className="font-medium text-foreground">{formatDateTime(cleanup.plannedAt)}</span> —
+          join in if you can make it.
+        </p>
+      )}
+      {(cleanup.participantNames || cleanup.participantCount != null) && (
+        <p className="mt-1.5 text-sm text-muted">
+          {cleanup.participantCount != null &&
+            `${cleanup.participantCount} participant${cleanup.participantCount === 1 ? "" : "s"}`}
+          {cleanup.participantCount != null && cleanup.participantNames && ": "}
+          {cleanup.participantNames}
+        </p>
       )}
 
+      {!authLoading && !user ? (
+        <div className="mt-4 border-t border-border pt-4">
+          <p className="text-sm leading-relaxed text-muted">
+            Log in as {cleanup.ownerName} to upload proof of cleanup.
+          </p>
+          <ButtonLink
+            href={`/login?next=${encodeURIComponent(nextUrl)}`}
+            variant="secondary"
+            className="mt-3"
+          >
+            <LockIcon className="size-4" />
+            Log in
+          </ButtonLink>
+        </div>
+      ) : (
       <form onSubmit={handleSubmit} className="mt-4 space-y-3.5 border-t border-border pt-4">
-        <p className="text-sm font-medium">Are you {cleanup.ownerName}? Upload proof</p>
+        <p className="text-sm font-medium">Upload proof of cleanup</p>
 
         <PhotoPicker onChange={setFile} disabled={uploading} />
 
         <div>
-          <Label htmlFor="cleanup-phone">Your phone number</Label>
+          <Label htmlFor="cleanup-names" hint="optional">
+            Participant names
+          </Label>
           <input
-            id="cleanup-phone"
-            type="tel"
-            required
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
+            id="cleanup-names"
+            type="text"
+            value={participantNames}
+            onChange={(e) => setParticipantNames(e.target.value)}
             disabled={uploading}
-            placeholder="The number you locked this with"
+            placeholder="Comma-separated — e.g. Alice, Bob, Priya"
             className={inputClass}
           />
         </div>
-
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <Label htmlFor="cleanup-participants" hint="optional">
-              Participants
-            </Label>
-            <input
-              id="cleanup-participants"
-              type="number"
-              min={0}
-              value={participantCount}
-              onChange={(e) => setParticipantCount(e.target.value)}
-              disabled={uploading}
-              className={inputClass}
-            />
-          </div>
-          <div>
-            <Label htmlFor="cleanup-names" hint="optional">
-              Names
-            </Label>
-            <input
-              id="cleanup-names"
-              type="text"
-              value={participantNames}
-              onChange={(e) => setParticipantNames(e.target.value)}
-              disabled={uploading}
-              placeholder="Comma-separated"
-              className={inputClass}
-            />
-          </div>
-        </div>
         <p className="text-xs text-muted">
-          Names and count are recorded for display only — points go to the verified account that
-          locked this cleanup.
+          The participant count shown afterward is however many names you enter here — there is no
+          separate count to fill in. Names are recorded for display only; points go to the verified
+          account that locked this cleanup.
         </p>
 
         <FieldError>{error}</FieldError>
@@ -232,6 +244,7 @@ function Locked({
           {uploading ? <Spinner /> : "Submit proof"}
         </Button>
       </form>
+      )}
     </div>
   );
 }
@@ -245,11 +258,10 @@ function Open({
   previousAttemptRejected: boolean;
   onAccepted: (next: CleanupInfo) => void;
 }) {
+  const { user, loading: authLoading } = useAuth();
   const [expanded, setExpanded] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [name, setName] = useState("");
-  const [phone, setPhone] = useState("");
-  const [plannedDate, setPlannedDate] = useState("");
+  const [plannedAt, setPlannedAt] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   async function handleSubmit(e: React.FormEvent) {
@@ -257,10 +269,11 @@ function Open({
     setError(null);
     setSubmitting(true);
     try {
+      // <input type="datetime-local"> has no timezone of its own — treated as
+      // the reporter's local time (Bangalore), same as every other time this
+      // app collects from a form.
       const next = await acceptCleanup(trackingId, {
-        name,
-        phone,
-        plannedDate: plannedDate || undefined,
+        plannedAt: plannedAt ? new Date(plannedAt).toISOString() : undefined,
       });
       onAccepted(next);
     } catch (err) {
@@ -269,6 +282,8 @@ function Open({
       setSubmitting(false);
     }
   }
+
+  const nextUrl = `/track/${encodeURIComponent(trackingId)}`;
 
   if (!expanded) {
     return (
@@ -282,9 +297,16 @@ function Open({
           Nobody has taken this on yet. Cleaning it up earns points once an admin verifies your
           proof.
         </p>
-        <Button type="button" variant="secondary" onClick={() => setExpanded(true)}>
-          Accept cleanup
-        </Button>
+        {!authLoading && !user ? (
+          <ButtonLink href={`/login?next=${encodeURIComponent(nextUrl)}`} variant="secondary">
+            <LockIcon className="size-4" />
+            Log in to accept
+          </ButtonLink>
+        ) : (
+          <Button type="button" variant="secondary" onClick={() => setExpanded(true)}>
+            Accept cleanup
+          </Button>
+        )}
       </div>
     );
   }
@@ -292,43 +314,21 @@ function Open({
   return (
     <form onSubmit={handleSubmit} className="animate-fade space-y-3.5">
       <div>
-        <Label htmlFor="accept-name">Your name</Label>
-        <input
-          id="accept-name"
-          type="text"
-          required
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          disabled={submitting}
-          className={inputClass}
-        />
-      </div>
-      <div>
-        <Label htmlFor="accept-phone" hint="identifies your account for points">
-          Phone number
-        </Label>
-        <input
-          id="accept-phone"
-          type="tel"
-          required
-          value={phone}
-          onChange={(e) => setPhone(e.target.value)}
-          disabled={submitting}
-          className={inputClass}
-        />
-      </div>
-      <div>
         <Label htmlFor="accept-date" hint="optional">
-          Planned date
+          Planned cleaning time
         </Label>
         <input
           id="accept-date"
-          type="date"
-          value={plannedDate}
-          onChange={(e) => setPlannedDate(e.target.value)}
+          type="datetime-local"
+          value={plannedAt}
+          onChange={(e) => setPlannedAt(e.target.value)}
           disabled={submitting}
           className={inputClass}
         />
+        <p className="mt-1.5 text-xs text-muted">
+          Shown to other citizens tracking this report, so they know when you plan to clean it up
+          and can join.
+        </p>
       </div>
 
       <FieldError>{error}</FieldError>

@@ -11,6 +11,8 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -55,10 +57,11 @@ public class ComplaintController {
 		this.service = service;
 	}
 
-	/** 1.2.5 — create a report and hand back its tracking ID. */
+	/** 1.2.5 — create a report and hand back its tracking ID. Authenticated only (Phase 7). */
 	@PostMapping
-	public ResponseEntity<ComplaintResponse> create(@Valid @RequestBody CreateComplaintRequest request) {
-		ComplaintResponse created = service.create(request);
+	public ResponseEntity<ComplaintResponse> create(
+			@Valid @RequestBody CreateComplaintRequest request, @AuthenticationPrincipal Jwt jwt) {
+		ComplaintResponse created = service.create(request, jwt);
 		return ResponseEntity
 				.status(HttpStatus.CREATED)
 				.header(HttpHeaders.LOCATION, "/api/complaints/" + created.trackingId())
@@ -82,6 +85,32 @@ public class ComplaintController {
 	@GetMapping("/{trackingId}")
 	public ComplaintResponse getByTrackingId(@PathVariable String trackingId) {
 		return service.findByTrackingId(trackingId);
+	}
+
+	/**
+	 * 7.5 — the caller's own reports, for the profile's "my activity" view.
+	 * Authenticated only, and self-scoped by construction — see
+	 * {@code ComplaintService#mine}.
+	 */
+	@GetMapping("/mine")
+	public Map<String, Object> mine(
+			@AuthenticationPrincipal Jwt jwt,
+			@RequestParam(defaultValue = "0") int page,
+			@RequestParam(defaultValue = "20") int size) {
+
+		PageRequest pageable = PageRequest.of(
+				Math.max(page, 0),
+				Math.clamp(size, 1, MAX_PAGE_SIZE),
+				Sort.by(Sort.Direction.DESC, "createdAt"));
+
+		Page<ComplaintSummary> result = service.mine(jwt, pageable);
+		return Map.of(
+				"items", result.getContent(),
+				"page", result.getNumber(),
+				"size", result.getSize(),
+				"totalItems", result.getTotalElements(),
+				"totalPages", result.getTotalPages(),
+				"hasMore", result.hasNext());
 	}
 
 	/**

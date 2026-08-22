@@ -120,7 +120,10 @@ export default async function TrackDetailPage({ params }: PageProps) {
               {report.addressText && (
                 <p className="text-sm">{report.addressText}</p>
               )}
-              <p className="font-mono text-xs text-muted">
+              {report.wardLabel && (
+                <p className="mt-0.5 text-sm text-muted">{report.wardLabel}</p>
+              )}
+              <p className="mt-0.5 font-mono text-xs text-muted">
                 {formatCoords(report.latitude, report.longitude)}
               </p>
             </div>

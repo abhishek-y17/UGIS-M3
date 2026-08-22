@@ -8,6 +8,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import com.ugis.backend.complaint.dto.ComplaintResponse;
 import com.ugis.backend.complaint.dto.CreateComplaintRequest;
 import com.ugis.backend.support.AbstractIntegrationTest;
+import com.ugis.backend.support.TestJwts;
 import com.ugis.backend.ward.Ward;
 import com.ugis.backend.ward.WardRepository;
 
@@ -47,15 +48,14 @@ class ComplaintServiceIntegrationTest extends AbstractIntegrationTest {
 				lat,
 				lng,
 				addressText,
-				geocodedAddress,
-				null,
-				null);
+				geocodedAddress);
 	}
 
 	@Test
 	void typedLandmarkWinsOverEverything() {
 		ComplaintResponse created = complaintService.create(
-				request(MG_ROAD_LAT, MG_ROAD_LNG, "Opposite Trinity Metro station", "Some other street"));
+				request(MG_ROAD_LAT, MG_ROAD_LNG, "Opposite Trinity Metro station", "Some other street"),
+				TestJwts.newUser());
 
 		assertThat(created.addressText()).isEqualTo("Opposite Trinity Metro station");
 	}
@@ -63,7 +63,8 @@ class ComplaintServiceIntegrationTest extends AbstractIntegrationTest {
 	@Test
 	void geocodedAddressFillsInWhenLandmarkIsBlank() {
 		ComplaintResponse created = complaintService.create(
-				request(MG_ROAD_LAT, MG_ROAD_LNG, null, "MG Road, Ashok Nagar, Bengaluru"));
+				request(MG_ROAD_LAT, MG_ROAD_LNG, null, "MG Road, Ashok Nagar, Bengaluru"),
+				TestJwts.newUser());
 
 		assertThat(created.addressText()).isEqualTo("MG Road, Ashok Nagar, Bengaluru");
 	}
@@ -71,7 +72,8 @@ class ComplaintServiceIntegrationTest extends AbstractIntegrationTest {
 	@Test
 	void geocodedAddressFillsInWhenLandmarkIsWhitespaceOnly() {
 		ComplaintResponse created = complaintService.create(
-				request(MG_ROAD_LAT, MG_ROAD_LNG, "   ", "MG Road, Ashok Nagar, Bengaluru"));
+				request(MG_ROAD_LAT, MG_ROAD_LNG, "   ", "MG Road, Ashok Nagar, Bengaluru"),
+				TestJwts.newUser());
 
 		assertThat(created.addressText()).isEqualTo("MG Road, Ashok Nagar, Bengaluru");
 	}
@@ -84,7 +86,7 @@ class ComplaintServiceIntegrationTest extends AbstractIntegrationTest {
 						"Test fixture assumes MG Road resolves to a real ward"));
 
 		ComplaintResponse created = complaintService.create(
-				request(MG_ROAD_LAT, MG_ROAD_LNG, null, null));
+				request(MG_ROAD_LAT, MG_ROAD_LNG, null, null), TestJwts.newUser());
 
 		assertThat(created.addressText())
 				.isEqualTo("Ward %s — %s, %s".formatted(ward.getWardId(), ward.getWardName(), ward.getZoneName()));
@@ -97,7 +99,7 @@ class ComplaintServiceIntegrationTest extends AbstractIntegrationTest {
 		assertThat(wards.findIdContaining(OUTSIDE_LNG, OUTSIDE_LAT)).isEmpty();
 
 		ComplaintResponse created = complaintService.create(
-				request(OUTSIDE_LAT, OUTSIDE_LNG, null, null));
+				request(OUTSIDE_LAT, OUTSIDE_LNG, null, null), TestJwts.newUser());
 
 		assertThat(created.addressText()).isNull();
 	}

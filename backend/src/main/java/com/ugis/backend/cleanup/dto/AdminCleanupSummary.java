@@ -9,7 +9,7 @@ import com.ugis.backend.complaint.Complaint;
 
 /**
  * What an admin needs to decide verify-or-reject: the proof photo alongside
- * the original complaint's photos and description, and the owner's phone —
+ * the original complaint's photos and description, and the owner's email —
  * unlike {@link CleanupInfo}, this is an internal tool, not something shown to
  * other citizens, so there's no reason to withhold it.
  */
@@ -19,8 +19,8 @@ public record AdminCleanupSummary(
 		String complaintDescription,
 		List<String> complaintPhotoUrls,
 		String ownerName,
-		String ownerPhone,
-		String plannedDate,
+		String ownerEmail,
+		Instant plannedAt,
 		String proofPhotoUrl,
 		String participantNames,
 		Integer participantCount,
@@ -35,8 +35,8 @@ public record AdminCleanupSummary(
 				complaint.getDescription(),
 				complaint.getPhotos().stream().map(p -> p.getPhotoUrl()).toList(),
 				c.getOwner().getName(),
-				c.getOwner().getPhone(),
-				c.getPlannedDate() == null ? null : c.getPlannedDate().toString(),
+				c.getOwner().getEmail(),
+				c.getPlannedAt(),
 				c.getProofPhotoUrl(),
 				c.getParticipantNames(),
 				c.getParticipantCount(),

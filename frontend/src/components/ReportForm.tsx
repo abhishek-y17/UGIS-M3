@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   ApiError,
@@ -9,6 +9,7 @@ import {
   uploadComplaintPhoto,
   type IssueType,
 } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 import { peekPlace } from "@/lib/geo";
 import { ISSUE_LABELS } from "@/lib/format";
 import { AlertIcon, CheckIcon } from "./icons";
@@ -16,10 +17,11 @@ import { LocationPicker, type Coords } from "./LocationPicker";
 import { PhotoPicker } from "./PhotoPicker";
 import {
   Button,
-  FieldError,
-  Label,
   cx,
+  FieldError,
   inputClass,
+  Label,
+  Skeleton,
   Spinner,
 } from "./ui";
 
@@ -40,14 +42,19 @@ type Submitting =
   | { phase: "creating" }
   | { phase: "uploading" };
 
+/**
+ * Submitting a report is authenticated only (Phase 7 — see
+ * docs/AuthDesign.md): no anonymous tier, so identity is whatever account
+ * the caller's session resolves to on the backend, not a typed name/phone.
+ * A logged-out visitor is redirected to log in and sent straight back here.
+ */
 export function ReportForm() {
   const router = useRouter();
+  const { user, loading: authLoading } = useAuth();
 
   const [issueType, setIssueType] = useState<IssueType>("POTHOLE");
   const [description, setDescription] = useState("");
   const [addressText, setAddressText] = useState("");
-  const [reporterName, setReporterName] = useState("");
-  const [reporterPhone, setReporterPhone] = useState("");
   const [coords, setCoords] = useState<Coords | null>(null);
   const [photo, setPhoto] = useState<File | null>(null);
 
@@ -57,6 +64,12 @@ export function ReportForm() {
   const errorRef = useRef<HTMLDivElement>(null);
 
   const busy = submitting.phase !== "idle";
+
+  useEffect(() => {
+    if (!authLoading && !user) {
+      router.replace(`/login?next=${encodeURIComponent("/report")}`);
+    }
+  }, [authLoading, user, router]);
 
   function validate() {
     const errors: Record<string, string> = {};
@@ -68,9 +81,6 @@ export function ReportForm() {
     }
     if (!coords) {
       errors.location = "We need your location to place this report on the map.";
-    }
-    if (reporterPhone.trim() && !/^\+?[0-9]{10,15}$/.test(reporterPhone.trim())) {
-      errors.reporterPhone = "Enter a valid phone number, or leave it blank.";
     }
     return errors;
   }
@@ -104,8 +114,6 @@ export function ReportForm() {
         longitude: coords.longitude,
         addressText: addressText.trim() || undefined,
         geocodedAddress: geocoded?.label || undefined,
-        reporterName: reporterName.trim() || undefined,
-        reporterPhone: reporterPhone.trim() || undefined,
       });
 
       // The report exists now. A failed photo upload must not lose it, so the
@@ -136,6 +144,19 @@ export function ReportForm() {
   }
 
   const remaining = MAX_DESCRIPTION - description.length;
+
+  if (authLoading) {
+    return (
+      <div className="space-y-4">
+        <Skeleton className="h-11 w-full" />
+        <Skeleton className="h-40 w-full" />
+        <Skeleton className="h-11 w-full" />
+      </div>
+    );
+  }
+
+  // Redirecting via the effect above — render nothing rather than the form.
+  if (!user) return null;
 
   return (
     <form onSubmit={handleSubmit} noValidate className="stagger space-y-7">
@@ -241,52 +262,6 @@ export function ReportForm() {
           className={inputClass}
         />
       </div>
-
-      <details className="group rounded-2xl border border-border bg-surface-muted/50 p-4">
-        <summary className="cursor-pointer list-none text-sm font-medium marker:hidden">
-          <span className="flex items-center justify-between">
-            Your details
-            <span className="text-xs font-normal text-muted">
-              optional — for updates
-            </span>
-          </span>
-        </summary>
-        <div className="mt-4 space-y-4">
-          <div>
-            <Label htmlFor="reporterName">Name</Label>
-            <input
-              id="reporterName"
-              type="text"
-              value={reporterName}
-              disabled={busy}
-              maxLength={120}
-              autoComplete="name"
-              onChange={(e) => setReporterName(e.target.value)}
-              className={inputClass}
-            />
-          </div>
-          <div>
-            <Label htmlFor="reporterPhone">Phone</Label>
-            <input
-              id="reporterPhone"
-              type="tel"
-              inputMode="tel"
-              value={reporterPhone}
-              disabled={busy}
-              autoComplete="tel"
-              aria-invalid={Boolean(fieldErrors.reporterPhone)}
-              onChange={(e) => setReporterPhone(e.target.value)}
-              placeholder="+91…"
-              className={inputClass}
-            />
-            <FieldError>{fieldErrors.reporterPhone}</FieldError>
-          </div>
-          <p className="text-xs leading-relaxed text-muted">
-            Reports are anonymous unless you add a phone number. It is only used
-            to link your reports together.
-          </p>
-        </div>
-      </details>
 
       <div className="sticky bottom-0 -mx-4 border-t border-border bg-background/90 px-4 py-3 backdrop-blur-md sm:static sm:mx-0 sm:border-0 sm:bg-transparent sm:p-0 sm:backdrop-blur-none">
         <Button

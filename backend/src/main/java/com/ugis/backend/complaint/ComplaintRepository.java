@@ -25,6 +25,10 @@ public interface ComplaintRepository extends JpaRepository<Complaint, UUID> {
 	@EntityGraph(attributePaths = "photos")
 	Page<Complaint> findAllByStatus(ComplaintStatus status, Pageable pageable);
 
+	/** 7.5 — one citizen's own reports, newest first, for the profile's "my activity" view. */
+	@EntityGraph(attributePaths = "photos")
+	Page<Complaint> findAllByUser_Id(UUID userId, Pageable pageable);
+
 	/**
 	 * 2.3.5 — reports in one ward. `wardId` is a plain column on `complaints`
 	 * (set by {@code ComplaintService.assignWard}), so this is an ordinary

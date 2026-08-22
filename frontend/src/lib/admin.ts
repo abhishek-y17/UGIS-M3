@@ -1,13 +1,11 @@
 /**
- * The v1 admin client — a shared key sent as `X-Admin-Key`, not a login.
+ * Admin client for the cleanup verification queue (Phase 7 — see
+ * docs/AuthDesign.md).
  *
- * There is no auth system in this app yet (Phase 7). Every call here hits
- * `/api/admin/**`, which the backend rejects outright without the header
- * matching `app.admin.key` — see `AdminKeyInterceptor`. The key itself lives
- * only in the admin page's React state, typed in fresh each visit rather than
- * persisted anywhere: not a substitute for real access control before this is
- * ever deployed, just a stopgap that avoids leaving an even longer-lived copy
- * sitting in the browser.
+ * No key to type in anymore: `/api/admin/**` requires `ROLE_ADMIN` on the
+ * caller's account, and `request()` in `api.ts` already attaches the current
+ * session's token to every call. The old `X-Admin-Key` header this file used
+ * to send is gone from both ends — see `SecurityConfig` on the backend.
  */
 
 import { request } from "./api";
@@ -18,8 +16,8 @@ export type AdminCleanupSummary = {
   complaintDescription: string;
   complaintPhotoUrls: string[];
   ownerName: string;
-  ownerPhone: string;
-  plannedDate: string | null;
+  ownerEmail: string;
+  plannedAt: string | null;
   proofPhotoUrl: string | null;
   participantNames: string | null;
   participantCount: number | null;
@@ -35,33 +33,23 @@ export type AdminCleanupPage = {
   hasMore: boolean;
 };
 
-export function fetchPendingCleanups(
-  adminKey: string,
-  page = 0,
-  size = 20,
-): Promise<AdminCleanupPage> {
+export function fetchPendingCleanups(page = 0, size = 20): Promise<AdminCleanupPage> {
   return request<AdminCleanupPage>(
     `/api/admin/cleanups/pending?page=${page}&size=${size}`,
-    { headers: { "X-Admin-Key": adminKey }, cache: "no-store" },
+    { cache: "no-store" },
   );
 }
 
-export function verifyCleanup(
-  adminKey: string,
-  cleanupId: string,
-): Promise<AdminCleanupSummary> {
+export function verifyCleanup(cleanupId: string): Promise<AdminCleanupSummary> {
   return request<AdminCleanupSummary>(
     `/api/admin/cleanups/${encodeURIComponent(cleanupId)}/verify`,
-    { method: "POST", headers: { "X-Admin-Key": adminKey } },
+    { method: "POST" },
   );
 }
 
-export function rejectCleanup(
-  adminKey: string,
-  cleanupId: string,
-): Promise<AdminCleanupSummary> {
+export function rejectCleanup(cleanupId: string): Promise<AdminCleanupSummary> {
   return request<AdminCleanupSummary>(
     `/api/admin/cleanups/${encodeURIComponent(cleanupId)}/reject`,
-    { method: "POST", headers: { "X-Admin-Key": adminKey } },
+    { method: "POST" },
   );
 }

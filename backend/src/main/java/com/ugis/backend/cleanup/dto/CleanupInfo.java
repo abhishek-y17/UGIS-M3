@@ -1,7 +1,6 @@
 package com.ugis.backend.cleanup.dto;
 
 import java.time.Instant;
-import java.time.LocalDate;
 
 import com.ugis.backend.cleanup.Cleanup;
 import com.ugis.backend.cleanup.CleanupStatus;
@@ -11,11 +10,15 @@ import com.ugis.backend.cleanup.CleanupStatus;
  * name but never their phone number. Anyone tracking the complaint can see
  * this; the phone is what {@code CleanupService} checks proof submissions
  * against, not something to publish.
+ *
+ * <p>{@code plannedAt} is shown to other citizens for as long as the cleanup
+ * is locked but not yet resolved, so someone viewing the report can see when
+ * the owner intends to clean it and decide whether to join.
  */
 public record CleanupInfo(
 		CleanupStatus status,
 		String ownerName,
-		LocalDate plannedDate,
+		Instant plannedAt,
 		String proofPhotoUrl,
 		String participantNames,
 		Integer participantCount,
@@ -27,7 +30,7 @@ public record CleanupInfo(
 		return new CleanupInfo(
 				c.getStatus(),
 				c.getOwner().getName(),
-				c.getPlannedDate(),
+				c.getPlannedAt(),
 				c.getProofPhotoUrl(),
 				c.getParticipantNames(),
 				c.getParticipantCount(),

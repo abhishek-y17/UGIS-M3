@@ -1,26 +1,15 @@
 package com.ugis.backend.cleanup.dto;
 
-import java.time.LocalDate;
-
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.Pattern;
-import jakarta.validation.constraints.Size;
+import java.time.Instant;
 
 /**
- * Locking a cleanup requires an identified account, unlike filing a report —
- * points ride on this identity later, so unlike {@code reporterPhone} on
- * {@code CreateComplaintRequest}, both fields here are required rather than
- * optional.
+ * Locking a cleanup is authenticated only (Phase 7) — the owner is whoever
+ * the caller's JWT resolves to (see {@code CleanupController#accept}), so
+ * there is nothing identity-related left to carry in the body.
+ *
+ * <p>{@code plannedAt} carries a real time-of-day, not just a date, so other
+ * citizens viewing the locked complaint know exactly when the owner intends
+ * to show up and can choose to join.
  */
-public record AcceptCleanupRequest(
-
-		@NotBlank(message = "Your name is required")
-		@Size(max = 120, message = "Name is too long")
-		String name,
-
-		@NotBlank(message = "A phone number is required to lock a cleanup")
-		@Pattern(regexp = "^\\+?[0-9]{10,15}$", message = "Enter a valid phone number")
-		String phone,
-
-		LocalDate plannedDate) {
+public record AcceptCleanupRequest(Instant plannedAt) {
 }
