@@ -201,6 +201,9 @@ class SupabaseJwtVerificationTest {
 	 * decoder that only checked the token's shape (and not the signature
 	 * against the modified payload) would wrongly accept this.
 	 */
+	// @NonNull because string concatenation with `+` can never produce a null
+	// reference in Java, whatever the operands are.
+	@NonNull
 	private static String tamperWithoutResigning(String token) {
 		String[] parts = token.split("\\.");
 		String payloadJson = new String(Base64.getUrlDecoder().decode(parts[1]), StandardCharsets.UTF_8);

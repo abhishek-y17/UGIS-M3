@@ -145,7 +145,7 @@ class EndpointAccessIntegrationTest {
 		// itself created. No TRUNCATE anywhere — see the V5 incident in
 		// docs/PROCESS.md for why that rule is now permanent.
 		for (UUID id : createdLedgerIds) {
-			ledger.findById(id).ifPresent(row -> ledger.delete(Objects.requireNonNull(row)));
+			ledger.findById(Objects.requireNonNull(id)).ifPresent(row -> ledger.delete(Objects.requireNonNull(row)));
 		}
 		createdLedgerIds.clear();
 		for (String trackingId : createdComplaintTrackingIds) {

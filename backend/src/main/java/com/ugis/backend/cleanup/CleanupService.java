@@ -143,7 +143,7 @@ public class CleanupService {
 			return null;
 		}
 		return (int) java.util.Arrays.stream(participantNames.split(","))
-				.map(String::trim)
+				.map(name -> name.trim())
 				.filter(name -> !name.isEmpty())
 				.count();
 	}
