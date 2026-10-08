@@ -237,7 +237,7 @@ export default function Home() {
           ))}
         </RevealGroup>
         <p className="mt-6 max-w-3xl text-sm leading-relaxed text-muted sm:text-base">
-          UGIS-M3 - final year project. Demo data is synthetic and the map uses
+          UGIS - final year project. Demo data is synthetic and the map uses
           open data; this is not a government service.
         </p>
       </Reveal>

@@ -49,12 +49,12 @@ const GROUPS: {
       {
         question: "How is my location used?",
         answer:
-          "Only to place the report: matched to a ward boundary, used to route, and plotted on the map. If a device blocks precise location, UGIS-M3 falls back to an approximate Bengaluru location and says so.",
+          "Only to place the report: matched to a ward boundary, used to route, and plotted on the map. If a device blocks precise location, UGIS falls back to an approximate Bengaluru location and says so.",
       },
       {
         question: "What are hotspots?",
         answer:
-          "When reports cluster at one place, UGIS-M3 groups them (DBSCAN spatial clustering) and recommends an infrastructure intervention, like a community bin, there.",
+          "When reports cluster at one place, UGIS groups them (DBSCAN spatial clustering) and recommends an infrastructure intervention, like a community bin, there.",
       },
     ],
   },
@@ -119,7 +119,7 @@ export default function FaqPage() {
       <Reveal as="header">
         <SectionHeading
           eyebrow="Questions"
-          title="How UGIS-M3 works"
+          title="How UGIS works"
           description="The honest answers — on the AI, the data, the points, and cleanup integrity."
         />
       </Reveal>

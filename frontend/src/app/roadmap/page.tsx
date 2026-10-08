@@ -70,7 +70,7 @@ export default function RoadmapPage() {
         <SectionHeading
           eyebrow="What's live, what's next"
           title="From a working demo to city-scale action"
-          description="Everything under 'Live today' runs end-to-end right now on synthetic data. Everything after it is where UGIS-M3 goes next."
+          description="Everything under 'Live today' runs end-to-end right now on synthetic data. Everything after it is where UGIS goes next."
         />
       </Reveal>
 
@@ -109,7 +109,7 @@ export default function RoadmapPage() {
 
       <p className="mt-8 max-w-3xl text-sm leading-relaxed text-muted">
         A clean city isn&rsquo;t a one-time drive. It&rsquo;s a habit — and a
-        habit needs a loop that closes. That&rsquo;s what UGIS-M3 is building
+        habit needs a loop that closes. That&rsquo;s what UGIS is building
         toward.
       </p>
     </div>

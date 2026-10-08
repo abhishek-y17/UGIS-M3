@@ -100,7 +100,7 @@ test.describe("navigation and static routes", () => {
     await page.goto("/report");
     await page.getByRole("link", { name: "Track", exact: true }).click();
     await expect(page).toHaveURL(/\/track$/);
-    await page.getByRole("link", { name: "UGIS-M3" }).click();
+    await page.getByRole("link", { name: "UGIS" }).click();
     await expect(page).toHaveURL(/\/$/);
   });
 
@@ -293,7 +293,7 @@ test.describe("navigation and static routes", () => {
     const res = await request.get("/manifest.webmanifest");
     expect(res.status()).toBe(200);
     const manifest = await res.json();
-    expect(manifest.name).toContain("UGIS-M3");
+    expect(manifest.name).toContain("UGIS");
     expect(manifest.display).toBe("standalone");
     expect(manifest.icons.length).toBeGreaterThan(0);
     expect(manifest.start_url).toBe("/");

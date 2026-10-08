@@ -4,8 +4,8 @@ export function safeNextPath(value: string | null | undefined, fallback = DEFAUL
   if (!value) return fallback;
 
   try {
-    const parsed = new URL(value, "http://ugis-m3.local");
-    if (parsed.origin !== "http://ugis-m3.local") return fallback;
+    const parsed = new URL(value, "http://ugis.local");
+    if (parsed.origin !== "http://ugis.local") return fallback;
     if (!parsed.pathname.startsWith("/")) return fallback;
     if (parsed.pathname.startsWith("//")) return fallback;
     return `${parsed.pathname}${parsed.search}${parsed.hash}`;

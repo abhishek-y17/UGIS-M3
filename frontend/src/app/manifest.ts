@@ -2,8 +2,8 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "UGIS-M3 - Civic issue reporting",
-    short_name: "UGIS-M3",
+    name: "UGIS - Civic issue reporting",
+    short_name: "UGIS",
     description:
       "Report potholes, garbage, and broken infrastructure in Bangalore, and track them to resolution.",
     start_url: "/",

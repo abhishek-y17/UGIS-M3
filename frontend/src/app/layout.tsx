@@ -12,17 +12,17 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: {
-    default: "UGIS-M3 — Report civic issues in Bengaluru",
-    template: "%s · UGIS-M3",
+    default: "UGIS — Report civic issues in Bengaluru",
+    template: "%s · UGIS",
   },
   description:
     "Photograph a pothole, garbage pile, or broken footpath, submit it with your location, and track it to resolution.",
-  applicationName: "UGIS-M3",
+  applicationName: "UGIS",
   icons: {
-    icon: [{ url: "/ugis-m3-mark.svg", type: "image/svg+xml" }],
-    apple: [{ url: "/ugis-m3-mark.svg" }],
+    icon: [{ url: "/ugis-mark.svg", type: "image/svg+xml" }],
+    apple: [{ url: "/ugis-mark.svg" }],
   },
-  appleWebApp: { capable: true, title: "UGIS-M3", statusBarStyle: "default" },
+  appleWebApp: { capable: true, title: "UGIS", statusBarStyle: "default" },
   formatDetection: { telephone: false },
 };
 
@@ -126,11 +126,11 @@ export default function RootLayout({
                 </Link>
               </nav>
               <p>
-                UGIS-M3 — Report. Route. Resolve. Citizen-led civic reporting,
+                UGIS — Report. Route. Resolve. Citizen-led civic reporting,
                 starting with Bengaluru. Built with OpenStreetMap data.
               </p>
               <p className="mt-1.5">
-                UGIS-M3 - final year project. Not affiliated with or endorsed
+                UGIS - final year project. Not affiliated with or endorsed
                 by any government body. All data is synthetic, for
                 demonstration.
               </p>
