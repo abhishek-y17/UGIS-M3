@@ -71,3 +71,10 @@ docs/Dataset/
 model_training.md
 CVmodelTrainplan.md
 docs/YOLO_TRAINING_PLAN.md
+
+# Local-only secrets and scratch data
+NEW_SUPABASE.env
+scripts/.demo-ids.json
+seed-photos-data
+.mvn-home/
+backend/.mvn-home/
