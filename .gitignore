@@ -56,3 +56,18 @@ Thumbs.db
 
 # Logs
 *.log
+
+*Dataset
+# YOLOv8 training artifacts
+cv-training/runs_civic/
+cv-training/.venv/
+*.pt
+
+*CVmodelTrainplan.md
+
+# Local CV training files (kept on disk, not in git)
+cv-training/
+docs/Dataset/
+model_training.md
+CVmodelTrainplan.md
+docs/YOLO_TRAINING_PLAN.md
