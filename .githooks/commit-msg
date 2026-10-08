@@ -1,0 +1,16 @@
+#!/bin/sh
+# Rejects commit messages that attribute work to Claude / Anthropic.
+# $1 = path of the commit message file. Comment lines (#...) are ignored.
+
+msg_file="$1"
+[ -f "$msg_file" ] || exit 0
+
+body=$(grep -v '^#' "$msg_file")
+
+if printf '%s\n' "$body" | grep -E -i -q 'co-authored-by:.*(claude|anthropic)|anthropic\.com|claude-session:|generated with[^a-z]{0,4}claude[ -]?code|claude\.com/claude-code'; then
+  echo "commit-msg: BLOCKED - message contains Claude/Anthropic attribution." >&2
+  echo "commit-msg: remove Co-Authored-By / Claude-Session / 'Generated with Claude Code' lines and retry." >&2
+  exit 1
+fi
+
+exit 0

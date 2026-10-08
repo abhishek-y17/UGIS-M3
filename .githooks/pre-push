@@ -1,0 +1,48 @@
+#!/bin/sh
+# Aborts a push if any commit about to be pushed (message, author, committer)
+# or any annotated tag message carries Claude / Anthropic attribution.
+# stdin lines: <local ref> <local sha> <remote ref> <remote sha>
+
+PATTERN='co-authored-by:.*(claude|anthropic)|anthropic\.com|claude-session:|generated with[^a-z]{0,4}claude[ -]?code|claude\.com/claude-code'
+IDENT_PATTERN='claude|anthropic'
+ZERO=0000000000000000000000000000000000000000
+bad=0
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+  # deleting a ref: nothing to scan
+  [ "$local_sha" = "$ZERO" ] && continue
+
+  # annotated tag: scan the tag object itself
+  if [ "$(git cat-file -t "$local_sha" 2>/dev/null)" = "tag" ]; then
+    if git cat-file -p "$local_sha" | grep -E -i -q "$PATTERN|^tagger .*($IDENT_PATTERN)"; then
+      echo "pre-push: BLOCKED - tag $local_ref carries Claude/Anthropic attribution." >&2
+      bad=1
+    fi
+    continue
+  fi
+
+  # commits the remote does not already have (full history if remote sha is unknown locally)
+  if [ "$remote_sha" != "$ZERO" ] && git cat-file -e "$remote_sha^{commit}" 2>/dev/null; then
+    commits=$(git rev-list "$local_sha" --not "$remote_sha")
+  else
+    commits=$(git rev-list "$local_sha")
+  fi
+
+  for c in $commits; do
+    if git log -1 --format='%B' "$c" | grep -E -i -q "$PATTERN"; then
+      echo "pre-push: BLOCKED - commit $(git rev-parse --short "$c") message has Claude/Anthropic attribution." >&2
+      bad=1
+    fi
+    if git log -1 --format='%an <%ae>%n%cn <%ce>' "$c" | grep -E -i -q "$IDENT_PATTERN"; then
+      echo "pre-push: BLOCKED - commit $(git rev-parse --short "$c") author/committer is Claude/Anthropic." >&2
+      bad=1
+    fi
+  done
+done
+
+if [ "$bad" -ne 0 ]; then
+  echo "pre-push: push aborted." >&2
+  exit 1
+fi
+
+exit 0
