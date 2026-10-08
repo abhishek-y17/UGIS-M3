@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 export const metadata: Metadata = {
   title: "Your profile",
   description:
-    "Review your Spotix reports, cleanup commitments, and points in one place.",
+    "Review your UGIS-M3 reports, cleanup commitments, and points in one place.",
   robots: { index: false },
 };
 

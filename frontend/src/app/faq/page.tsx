@@ -34,7 +34,7 @@ const GROUPS: {
       {
         question: "What does “Fill with AI” do?",
         answer:
-          "Snap a photo and tap Fill with AI. An OpenAI vision model reads the image and drafts the whole report — issue type, severity, title, description, and suggested department. You can edit anything before submitting.",
+          "Snap a photo and tap Fill with AI. AI-assisted classification reads the image and drafts the whole report — issue type, severity, title, description, and suggested department. You can edit anything before submitting.",
       },
       {
         question: "What issue types can it classify?",
@@ -49,12 +49,12 @@ const GROUPS: {
       {
         question: "How is my location used?",
         answer:
-          "Only to place the report: matched to a ward boundary, used to route, and plotted on the map. If a device blocks precise location, Spotix falls back to an approximate Bengaluru location and says so.",
+          "Only to place the report: matched to a ward boundary, used to route, and plotted on the map. If a device blocks precise location, UGIS-M3 falls back to an approximate Bengaluru location and says so.",
       },
       {
         question: "What are hotspots?",
         answer:
-          "When reports cluster at one place, Spotix groups them (DBSCAN spatial clustering) and recommends an infrastructure intervention, like a community bin, there.",
+          "When reports cluster at one place, UGIS-M3 groups them (DBSCAN spatial clustering) and recommends an infrastructure intervention, like a community bin, there.",
       },
     ],
   },
@@ -82,18 +82,14 @@ const GROUPS: {
     title: "Under the hood",
     items: [
       {
-        question: "Which AI model powers Fill with AI?",
-        answer: "An OpenAI vision model, gpt-5.4-nano.",
+        question: "How does Fill with AI work?",
+        answer:
+          "It uses AI-assisted classification: your photo is sent to our server, which asks a vision model to suggest the issue type, severity and a short description. The suggestion is only a draft; you can change it before submitting.",
       },
       {
         question: "What's the tech stack?",
         answer:
-          "Next.js/React frontend, Spring Boot (Java) API, PostgreSQL + PostGIS, Supabase auth, MapLibre GL map, and a Python (FastAPI) service running the OpenAI vision classification.",
-      },
-      {
-        question: "Was this really built with Codex?",
-        answer:
-          "Yes. The competition build was developed with Codex and the classifier is powered by an OpenAI vision model. Disclosed openly, not hidden.",
+          "Next.js/React frontend, Spring Boot (Java) API, PostgreSQL + PostGIS, Supabase auth, MapLibre GL map, and a Python (FastAPI) service providing the AI-assisted classification.",
       },
     ],
   },
@@ -123,7 +119,7 @@ export default function FaqPage() {
       <Reveal as="header">
         <SectionHeading
           eyebrow="Questions"
-          title="How Spotix works"
+          title="How UGIS-M3 works"
           description="The honest answers — on the AI, the data, the points, and cleanup integrity."
         />
       </Reveal>

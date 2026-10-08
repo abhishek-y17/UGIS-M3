@@ -14,7 +14,7 @@ import { ISSUE_LABELS } from "@/lib/format";
 
 export const metadata: Metadata = {
   title: "Track a report",
-  description: "Enter your Spotix tracking code to see the status of your report.",
+  description: "Enter your UGIS-M3 tracking code to see the status of your report.",
 };
 
 export default function TrackPage() {
@@ -126,7 +126,7 @@ function IssueStatsPanel({
           <div>
             <h2 className="text-lg font-semibold tracking-tight">Issue counts</h2>
             <p className="mt-1 text-sm text-muted">
-              Live totals from every report in Spotix.
+              Live totals from every report in UGIS-M3.
             </p>
           </div>
           <div className="text-right">

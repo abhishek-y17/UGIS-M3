@@ -16,7 +16,7 @@ const STAGES: { title: string; status: Status; items: string[] }[] = [
     title: "Live today",
     status: "live",
     items: [
-      "Photo report with one-tap “Fill with AI” (OpenAI vision drafts the whole complaint)",
+      "Photo report with one-tap “Fill with AI” (AI-assisted classification drafts the whole complaint)",
       "Live city map of reports, with clustering",
       "Geo-tagging and automatic ward routing",
       "Tracking codes (BLR-XXXXXX) from report to resolution",
@@ -70,7 +70,7 @@ export default function RoadmapPage() {
         <SectionHeading
           eyebrow="What's live, what's next"
           title="From a working demo to city-scale action"
-          description="Everything under 'Live today' runs end-to-end right now on synthetic data. Everything after it is where Spotix goes next."
+          description="Everything under 'Live today' runs end-to-end right now on synthetic data. Everything after it is where UGIS-M3 goes next."
         />
       </Reveal>
 
@@ -109,7 +109,7 @@ export default function RoadmapPage() {
 
       <p className="mt-8 max-w-3xl text-sm leading-relaxed text-muted">
         A clean city isn&rsquo;t a one-time drive. It&rsquo;s a habit — and a
-        habit needs a loop that closes. That&rsquo;s what Spotix is building
+        habit needs a loop that closes. That&rsquo;s what UGIS-M3 is building
         toward.
       </p>
     </div>

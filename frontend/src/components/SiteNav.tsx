@@ -85,13 +85,13 @@ export function BrandLink() {
     >
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
-        src="/spotix-mark.svg"
+        src="/ugis-m3-mark.svg"
         alt=""
         width={32}
         height={32}
         className="size-7 sm:size-8"
       />
-      <span className="sm:text-lg">Spotix</span>
+      <span className="sm:text-lg">UGIS-M3</span>
     </Link>
   );
 }

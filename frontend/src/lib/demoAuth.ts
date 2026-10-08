@@ -4,8 +4,8 @@
  * One-click "demo citizen" login (additive to the normal email+password flow).
  *
  * Each browser gets its own persistent demo identity: a synthetic
- * `demo_‹rand›@spotix.app` account is created once via `supabase.auth.signUp`
- * and its credentials are cached in `localStorage` (`spotix_demo_cred`), so the
+ * `demo_‹rand›@ugis-m3.app` account is created once via `supabase.auth.signUp`
+ * and its credentials are cached in `localStorage` (`ugis_m3_demo_cred`), so the
  * next visit from the same browser signs straight back into the same citizen —
  * their reports, points, and activity persist.
  *
@@ -21,7 +21,7 @@
  */
 import { supabase } from "./supabase";
 
-const STORAGE_KEY = "spotix_demo_cred";
+const STORAGE_KEY = "ugis_m3_demo_cred";
 
 const SHARED_DEMO_EMAIL = process.env.NEXT_PUBLIC_DEMO_EMAIL ?? "";
 const SHARED_DEMO_PASSWORD = process.env.NEXT_PUBLIC_DEMO_PASSWORD ?? "";
@@ -78,7 +78,7 @@ function generateCred(): DemoCred {
   const username = `demo_${randomToken(6)}`;
   return {
     username,
-    email: `${username}@spotix.app`,
+    email: `${username}@ugis-m3.app`,
     // Long and mixed-case — clears any Supabase password policy.
     password: `Demo-${randomToken(16)}`,
   };

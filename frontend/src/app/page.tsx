@@ -108,7 +108,7 @@ export default function Home() {
         />
         <div className="stagger lg:col-span-7 xl:col-span-7">
           <p className="text-sm font-semibold uppercase tracking-wide text-primary sm:text-base">
-            Spot it. Fix it.
+            Report. Route. Resolve.
           </p>
 
           <h1 className="mt-3 text-balance text-[2.35rem] font-semibold leading-[1.04] tracking-tight sm:text-5xl lg:text-6xl xl:text-7xl">
@@ -237,8 +237,8 @@ export default function Home() {
           ))}
         </RevealGroup>
         <p className="mt-6 max-w-3xl text-sm leading-relaxed text-muted sm:text-base">
-          Built for the Bengaluru demo with synthetic data and open map context.
-          Spotix is an independent prototype, not a government service.
+          UGIS-M3 - final year project. Demo data is synthetic and the map uses
+          open data; this is not a government service.
         </p>
       </Reveal>
 

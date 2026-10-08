@@ -6,7 +6,7 @@ import { Reveal, SectionHeading } from "@/components/ui";
 export const metadata: Metadata = {
   title: "About",
   description:
-    "The thesis behind Spotix: reporting was never the problem. Staying was.",
+    "The thesis behind UGIS-M3: reporting was never the problem. Staying was.",
 };
 
 const SECTIONS: { heading: string; body: string }[] = [
@@ -19,7 +19,7 @@ const SECTIONS: { heading: string; body: string }[] = [
     body: "India’s largest cleanliness drive proved mobilisation is possible, but a drive is an event, not a habit. Once the cameras left, motivation left. The missing piece was never reporting. It was retention — a durable, personal reason to keep participating.",
   },
   {
-    heading: "The Spotix loop",
+    heading: "The UGIS-M3 loop",
     body: "A report is classified, geo-tagged to its exact ward, mapped, and routed to the right municipal body with a tracking code. Then the part no one else does: a citizen can take the issue on themselves — accept a cleanup, rally their street, get it done, and upload geo-verified proof. The status moves all the way to “resolved,” and the citizen sees it happen.",
   },
   {
@@ -28,11 +28,11 @@ const SECTIONS: { heading: string; body: string }[] = [
   },
   {
     heading: "From reports to outcomes",
-    body: "When the same spot is trashed repeatedly, Spotix clusters the reports, flags a hotspot, and translates it into an infrastructure ask — a community bin, higher collection frequency, or a drainage inspection at the exact coordinate. Reports become outcomes.",
+    body: "When the same spot is trashed repeatedly, UGIS-M3 clusters the reports, flags a hotspot, and translates it into an infrastructure ask — a community bin, higher collection frequency, or a drainage inspection at the exact coordinate. Reports become outcomes.",
   },
   {
     heading: "How it’s built",
-    body: "Full-stack, mobile-first: Next.js web app, Spring Boot API, PostgreSQL + PostGIS, Supabase auth, MapLibre map, and a Python service calling an OpenAI vision model to read report photos. Built with Codex; classifier powered by an OpenAI vision model. Runs end-to-end on a synthetic Bengaluru dataset with a multi-city data model underneath.",
+    body: "Full-stack, mobile-first: Next.js web app, Spring Boot API, PostgreSQL + PostGIS, Supabase auth, MapLibre map, and a Python service that provides AI-assisted classification of report photos. Runs end-to-end on a synthetic Bengaluru dataset with a multi-city data model underneath.",
   },
 ];
 
@@ -44,7 +44,7 @@ export default function AboutPage() {
         <SectionHeading
           eyebrow="The thesis"
           title="Reporting was never the problem. Staying was."
-          description="India doesn't lack civic complaints. It lacks a reason for citizens to keep showing up after the photo is taken. Spotix is built around that gap."
+          description="India doesn't lack civic complaints. It lacks a reason for citizens to keep showing up after the photo is taken. UGIS-M3 is built around that gap."
         />
       </Reveal>
 
@@ -65,7 +65,7 @@ export default function AboutPage() {
       </div>
 
       <p className="mt-8 max-w-3xl text-sm leading-relaxed text-muted">
-        Spotix is an independent prototype built for a demo — not a government
+        UGIS-M3 - final year project, not a government
         service. But the loop it proves is real: civic action that finally
         sticks.
       </p>

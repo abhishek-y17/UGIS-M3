@@ -29,7 +29,7 @@ export function TrackLookup({ autoFocus }: { autoFocus?: boolean }) {
       return;
     }
     if (!isPlausibleTrackingId(normalised)) {
-      setError("That doesn't look like a Spotix code. They look like BLR-7F3K2Q.");
+      setError("That doesn't look like a UGIS-M3 code. They look like BLR-7F3K2Q.");
       return;
     }
 

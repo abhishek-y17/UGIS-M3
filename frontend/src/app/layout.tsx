@@ -12,17 +12,17 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: {
-    default: "Spotix — Report civic issues in Bengaluru",
-    template: "%s · Spotix",
+    default: "UGIS-M3 — Report civic issues in Bengaluru",
+    template: "%s · UGIS-M3",
   },
   description:
     "Photograph a pothole, garbage pile, or broken footpath, submit it with your location, and track it to resolution.",
-  applicationName: "Spotix",
+  applicationName: "UGIS-M3",
   icons: {
-    icon: [{ url: "/spotix-mark.svg", type: "image/svg+xml" }],
-    apple: [{ url: "/spotix-mark.svg" }],
+    icon: [{ url: "/ugis-m3-mark.svg", type: "image/svg+xml" }],
+    apple: [{ url: "/ugis-m3-mark.svg" }],
   },
-  appleWebApp: { capable: true, title: "Spotix", statusBarStyle: "default" },
+  appleWebApp: { capable: true, title: "UGIS-M3", statusBarStyle: "default" },
   formatDetection: { telephone: false },
 };
 
@@ -126,12 +126,12 @@ export default function RootLayout({
                 </Link>
               </nav>
               <p>
-                Spotix — Spot it. Fix it. Citizen-led civic reporting,
+                UGIS-M3 — Report. Route. Resolve. Citizen-led civic reporting,
                 starting with Bengaluru. Built with OpenStreetMap data.
               </p>
               <p className="mt-1.5">
-                Independent hackathon prototype — not affiliated with or
-                endorsed by any government body. All data is synthetic, for
+                UGIS-M3 - final year project. Not affiliated with or endorsed
+                by any government body. All data is synthetic, for
                 demonstration.
               </p>
             </div>

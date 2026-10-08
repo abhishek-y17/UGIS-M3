@@ -6,6 +6,8 @@ import { Suspense, useEffect, useState } from "react";
 
 import { BackButton } from "@/components/BackButton";
 import { DemoLoginButton } from "@/components/auth/DemoLoginButton";
+import { GoogleButton } from "@/components/auth/GoogleButton";
+import { PhoneComingSoon } from "@/components/auth/PhoneComingSoon";
 import { CheckIcon, LockIcon } from "@/components/icons";
 import { authHref, safeNextPath } from "@/lib/authRedirect";
 import { supabase } from "@/lib/supabase";
@@ -288,6 +290,17 @@ function SignupForm() {
                 {submitting ? <Spinner /> : "Sign up"}
               </Button>
             </form>
+
+            <div className="my-5 flex items-center gap-3" aria-hidden>
+              <span className="h-px flex-1 bg-border" />
+              <span className="text-xs text-muted">or</span>
+              <span className="h-px flex-1 bg-border" />
+            </div>
+
+            <div className="space-y-2.5">
+              <GoogleButton next={next} />
+              <PhoneComingSoon />
+            </div>
           </>
         )}
 

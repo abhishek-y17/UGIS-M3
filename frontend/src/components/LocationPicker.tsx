@@ -397,7 +397,7 @@ export function LocationPicker({
 
               {!inRegion && !moving && (
                 <p role="alert" className="text-xs text-primary">
-                  That&apos;s outside the area Spotix covers. Drag the pin back
+                  That&apos;s outside the area UGIS-M3 covers. Drag the pin back
                   into the Bengaluru region.
                 </p>
               )}

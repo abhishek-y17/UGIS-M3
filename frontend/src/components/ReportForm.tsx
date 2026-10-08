@@ -316,7 +316,7 @@ export function ReportForm() {
             ) : null}
           </div>
 
-          <p className="mt-1 text-xs text-muted">Powered by OpenAI</p>
+          <p className="mt-1 text-xs text-muted">AI-assisted classification</p>
         </div>
       </div>
 

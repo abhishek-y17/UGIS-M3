@@ -2,10 +2,10 @@ import type { IssueType } from "./api";
 
 export const REPORT_DRAFT_NEXT = "/report?resumeDraft=1";
 
-const DB_NAME = "spotix-report-drafts";
+const DB_NAME = "ugis-m3-report-drafts";
 const STORE_NAME = "drafts";
 const DRAFT_ID = "pending-report";
-const FALLBACK_KEY = "spotix.pendingReportDraft";
+const FALLBACK_KEY = "ugis-m3.pendingReportDraft";
 
 export type ReportDraft = {
   issueType: IssueType;
