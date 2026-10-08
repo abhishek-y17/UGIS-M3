@@ -44,7 +44,7 @@ public record GeocodingProperties(
 			baseUrl = "https://nominatim.openstreetmap.org/reverse";
 		}
 		if (userAgent == null || userAgent.isBlank()) {
-			userAgent = "UGIS-M3/0.1 (civic issue reporting, Bengaluru)";
+			userAgent = "UGIS/0.1 (civic issue reporting, Bengaluru)";
 		}
 		// The published policy is one request per second. The extra 100 ms is
 		// slack for clock granularity, so a burst cannot round down to 999 ms.

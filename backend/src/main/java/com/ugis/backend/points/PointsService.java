@@ -15,7 +15,7 @@ import lombok.extern.slf4j.Slf4j;
 /**
  * Awards points and computes standings.
  *
- * <p>UGIS-M3 awards the report action itself, then awards cleanup and reporter
+ * <p>UGIS awards the report action itself, then awards cleanup and reporter
  * resolution points only after admin verification. The OpenAI classifier helps
  * fill the report form; it is not a fraud or proof-verification gate.
  */

@@ -1,4 +1,4 @@
-# UGIS-M3 ML service — AI-assisted civic-issue classifier
+# UGIS ML service — AI-assisted civic-issue classifier
 fastapi==0.115.6
 uvicorn[standard]==0.34.0
 openai>=1.99.0,<2

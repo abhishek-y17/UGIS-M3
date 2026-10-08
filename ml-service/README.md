@@ -1,7 +1,7 @@
-# UGIS-M3 ML Service (AI-assisted classification)
+# UGIS ML Service (AI-assisted classification)
 
 Powers the "snap a photo -> auto-classified, auto-filled report" flow in
-UGIS-M3 (final year project). The classification is done by an OpenAI vision
+UGIS (final year project). The classification is done by an OpenAI vision
 model, called only from this service.
 
 ## Run locally

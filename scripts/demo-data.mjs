@@ -236,7 +236,7 @@ function makeUsers() {
     id: randomUUID(),
     name,
     supabaseUid: randomUUID(),
-    email: `demo+${String(index + 1).padStart(2, "0")}@ugis-m3.local`,
+    email: `demo+${String(index + 1).padStart(2, "0")}@ugis.local`,
     username: demoUsername(name, index),
     role: "USER",
     createdAt: isoDaysAgo(90, 1),

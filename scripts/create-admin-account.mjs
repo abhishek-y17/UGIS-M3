@@ -141,7 +141,7 @@ async function main() {
   console.log(`Linking ADMIN-role account → ${describeTarget()} ...`);
   linkLocalAdminAccount(user.id, user.email);
 
-  const contents = `UGIS-M3 admin account (Phase 7 seed)
+  const contents = `UGIS admin account (Phase 7 seed)
 Generated: ${new Date().toISOString()}
 
 Email:    ${ADMIN_EMAIL}

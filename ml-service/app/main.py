@@ -1,5 +1,5 @@
 """
-UGIS-M3 ML Service - AI-assisted civic-issue classifier.
+UGIS ML Service - AI-assisted civic-issue classifier.
 
 Takes a citizen's photo of a civic problem (garbage, pothole, broken
 footpath, water leak, ...) and uses an OpenAI vision model to:
@@ -36,7 +36,7 @@ MODEL = os.getenv("OPENAI_MODEL", "gpt-5.4-nano")
 # dropped — Python's default only surfaces WARNING+. basicConfig is a no-op if
 # something upstream already configured the root logger.
 logging.basicConfig(level=logging.INFO, format="%(levelname)s:%(name)s:%(message)s")
-logger = logging.getLogger("ugis_m3.ml")
+logger = logging.getLogger("ugis.ml")
 
 
 def _is_reasoning_capable(model: str) -> bool:
@@ -62,7 +62,7 @@ def _reasoning_effort(model: str) -> str:
     return "minimal"
 
 
-app = FastAPI(title="UGIS-M3 ML Service", version="0.1.0")
+app = FastAPI(title="UGIS ML Service", version="0.1.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -82,7 +82,7 @@ ISSUE_TYPES = [
 SEVERITIES = ["low", "medium", "high"]
 
 CLASSIFY_PROMPT = """
-You are an image classification assistant for UGIS-M3, a civic issue reporting app in Indian cities.
+You are an image classification assistant for UGIS, a civic issue reporting app in Indian cities.
 
 Classify the photo into exactly one of:
 trash_dump, pothole, sewage_issue, drainage_issue, footpath_issue, other, unclear.
