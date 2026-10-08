@@ -3,6 +3,8 @@ package com.ugis.backend.cleanup.dto;
 import java.time.Instant;
 
 import com.ugis.backend.cleanup.Cleanup;
+import com.ugis.backend.cleanup.CleanupParticipant;
+import com.ugis.backend.cleanup.CleanupParticipantStatus;
 import com.ugis.backend.cleanup.CleanupStatus;
 import com.ugis.backend.complaint.Complaint;
 import com.ugis.backend.complaint.ComplaintStatus;
@@ -19,6 +21,8 @@ public record MyCleanupSummary(
 		ComplaintStatus complaintStatus,
 		String wardLabel,
 		CleanupStatus cleanupStatus,
+		CleanupParticipantStatus participantStatus,
+		boolean owner,
 		Instant plannedAt,
 		Integer participantCount,
 		Instant acceptedAt,
@@ -33,8 +37,28 @@ public record MyCleanupSummary(
 				complaint.getStatus(),
 				wardLabel,
 				c.getStatus(),
+				CleanupParticipantStatus.APPROVED,
+				true,
 				c.getPlannedAt(),
 				c.getParticipantCount(),
+				c.getAcceptedAt(),
+				c.getSubmittedAt(),
+				c.getVerifiedAt());
+	}
+
+	public static MyCleanupSummary from(CleanupParticipant participant, String wardLabel, Integer participantCount) {
+		Cleanup c = participant.getCleanup();
+		Complaint complaint = c.getComplaint();
+		return new MyCleanupSummary(
+				complaint.getTrackingId(),
+				complaint.getIssueType(),
+				complaint.getStatus(),
+				wardLabel,
+				c.getStatus(),
+				participant.getStatus(),
+				c.getOwner().getId().equals(participant.getUser().getId()),
+				c.getPlannedAt(),
+				participantCount,
 				c.getAcceptedAt(),
 				c.getSubmittedAt(),
 				c.getVerifiedAt());

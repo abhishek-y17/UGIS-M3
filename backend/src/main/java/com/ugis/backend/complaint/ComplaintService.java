@@ -1,9 +1,10 @@
 package com.ugis.backend.complaint;
 
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import org.locationtech.jts.geom.Coordinate;
@@ -18,8 +19,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
+import com.ugis.backend.common.BadRequestException;
 import com.ugis.backend.common.ForbiddenException;
 import com.ugis.backend.common.NotFoundException;
+import com.ugis.backend.complaint.dto.ComplaintStats;
 import com.ugis.backend.points.PointsService;
 import com.ugis.backend.storage.PhotoStorage;
 import com.ugis.backend.complaint.dto.ComplaintResponse;
@@ -67,10 +70,14 @@ public class ComplaintService {
 	 * image.
 	 */
 	@Transactional
-	public ComplaintResponse attachPhoto(String trackingId, MultipartFile file) {
+	public ComplaintResponse attachPhoto(String trackingId, MultipartFile file, Jwt jwt) {
 		Complaint complaint = complaints.findByTrackingId(trackingId.trim().toUpperCase())
 				.orElseThrow(() -> new NotFoundException(
 						"No report found with tracking ID " + trackingId));
+		User caller = accounts.findOrCreate(jwt);
+		if (complaint.getUser() == null || !complaint.getUser().getId().equals(caller.getId())) {
+			throw new ForbiddenException("Only the report owner can add photos to this report");
+		}
 
 		String url = photoStorage.store(file);
 		complaint.addPhoto(new ComplaintPhoto(url));
@@ -84,7 +91,14 @@ public class ComplaintService {
 	 *            to a real account; see {@link AccountService}
 	 */
 	@Transactional
-	public ComplaintResponse create(CreateComplaintRequest request, Jwt jwt) {
+	public ComplaintResponse create(CreateComplaintRequest request, MultipartFile photo, Jwt jwt) {
+		if (photo == null || photo.isEmpty()) {
+			// A report without a photo is not a report — see
+			// V12__complaints_require_photo.sql. Rejected here so the caller gets
+			// a readable 400 rather than a deferred constraint error at commit.
+			throw new BadRequestException("A photo is required to submit a report");
+		}
+
 		User reporter = accounts.findOrCreate(jwt);
 		if (reporter.getRole() == UserRole.ADMIN) {
 			// Admin verifies cleanups (see AdminCleanupController); reporting too
@@ -93,12 +107,17 @@ public class ComplaintService {
 			throw new ForbiddenException("Admin accounts cannot submit reports");
 		}
 
+		// Store the image first: a failed write throws before any row is
+		// written, and the photo row never points at a missing file.
+		String photoUrl = photoStorage.store(photo);
+
 		Complaint complaint = new Complaint();
 		complaint.setTrackingId(uniqueTrackingId());
 		complaint.setDescription(request.description().trim());
 		complaint.setIssueType(request.issueType() == null ? IssueType.OTHER : request.issueType());
 		complaint.setLocation(point(request.longitude(), request.latitude()));
 		complaint.setUser(reporter);
+		complaint.addPhoto(new ComplaintPhoto(photoUrl));
 		assignWard(complaint, request.longitude(), request.latitude());
 		// Needs wardId, so this runs after assignWard — the ward fallback below
 		// reads it straight off the entity.
@@ -236,22 +255,44 @@ public class ComplaintService {
 	}
 
 	/**
-	 * Attaches each row's ward/zone label in one batch lookup rather than one
-	 * query per complaint — the same information {@link #wardZoneLabel} already
-	 * computes for a single report, just amortised across a page.
+	 * Attaches each row's ward/zone label and thumbnail in one batch lookup
+	 * apiece, rather than one query per complaint — the same information
+	 * {@link #wardZoneLabel} already computes for a single report, just
+	 * amortised across a page.
+	 *
+	 * <p>Three queries for a page of any size: the page itself, its ward
+	 * labels, its thumbnails. The thumbnails used to come from each entity's
+	 * lazy {@code photos} collection, which is what made the paginated finders
+	 * load the whole table — see {@code ComplaintRepository#findFirstThumbnails}.
 	 */
 	private Page<ComplaintSummary> summarise(Page<Complaint> page) {
-		List<UUID> wardIds = new ArrayList<>();
-		for (Complaint c : page.getContent()) {
-			if (c.getWardId() != null && !wardIds.contains(c.getWardId())) {
+		List<Complaint> rows = page.getContent();
+		if (rows.isEmpty()) {
+			return page.map(c -> ComplaintSummary.from(c, null, null));
+		}
+
+		// Sets, not lists: `contains` on a list made this quadratic in page size.
+		Set<UUID> wardIds = new LinkedHashSet<>();
+		Set<UUID> complaintIds = new LinkedHashSet<>();
+		for (Complaint c : rows) {
+			if (c.getWardId() != null) {
 				wardIds.add(c.getWardId());
 			}
+			complaintIds.add(c.getId());
 		}
+
 		Map<UUID, String> labels = new LinkedHashMap<>();
 		for (Ward w : wards.findAllById(wardIds)) {
 			labels.put(w.getId(), "Ward %s — %s, %s".formatted(w.getWardId(), w.getWardName(), w.getZoneName()));
 		}
-		return page.map(c -> ComplaintSummary.from(c, labels.get(c.getWardId())));
+
+		Map<UUID, String> thumbnails = new LinkedHashMap<>();
+		for (ComplaintRepository.ThumbnailRow row : complaints.findFirstThumbnails(complaintIds)) {
+			thumbnails.put(row.getComplaintId(), row.getPhotoUrl());
+		}
+
+		return page.map(c -> ComplaintSummary.from(
+				c, labels.get(c.getWardId()), thumbnails.get(c.getId())));
 	}
 
 	@Transactional(readOnly = true)
@@ -268,13 +309,12 @@ public class ComplaintService {
 	 */
 	@Transactional(readOnly = true)
 	public GeoJson.FeatureCollection mapFeatures(BoundingBox bounds, int limit) {
-		Pageable cap = PageRequest.of(0, limit);
-		List<Complaint> found = (bounds == null)
-				? complaints.findBy(cap)
-				: complaints.findWithinBounds(
+		List<ComplaintRepository.MapFeatureRow> found = (bounds == null)
+				? complaints.findMapFeatures(limit)
+				: complaints.findMapFeaturesWithinBounds(
 						bounds.minLng(), bounds.minLat(),
-						bounds.maxLng(), bounds.maxLat(), cap);
-		return GeoJson.FeatureCollection.of(found);
+						bounds.maxLng(), bounds.maxLat(), limit);
+		return GeoJson.FeatureCollection.ofRows(found);
 	}
 
 	/**
@@ -301,13 +341,23 @@ public class ComplaintService {
 	}
 
 	@Transactional(readOnly = true)
-	public Map<String, Long> statusCounts() {
-		Map<String, Long> counts = new LinkedHashMap<>();
-		counts.put("total", complaints.count());
-		for (ComplaintStatus status : ComplaintStatus.values()) {
-			counts.put(status.name(), complaints.countByStatus(status));
-		}
-		return counts;
+	public ComplaintStats stats() {
+		long total = complaints.count();
+		long reported = complaints.countByStatus(ComplaintStatus.REPORTED);
+		long inProgress = complaints.countByStatus(ComplaintStatus.IN_PROGRESS);
+		long resolved = complaints.countByStatus(ComplaintStatus.RESOLVED);
+
+		List<ComplaintStats.IssueBreakdown> byIssue = complaints.countByIssueType().stream()
+				.map(row -> new ComplaintStats.IssueBreakdown(
+						IssueType.valueOf(row.getIssueType()),
+						row.getTotal(),
+						row.getReported() + row.getInProgress(),
+						row.getReported(),
+						row.getInProgress(),
+						row.getResolved()))
+				.toList();
+
+		return new ComplaintStats(total, reported, inProgress, resolved, byIssue);
 	}
 
 	/** A map viewport, in WGS-84 degrees. */

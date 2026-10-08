@@ -11,6 +11,7 @@ import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,12 +25,12 @@ import com.ugis.backend.support.AbstractIntegrationTest;
 import com.ugis.backend.support.TestJwts;
 
 /**
- * Roadmap 6.3 — that filing a report awards points, exactly once, atomically.
+ * Roadmap 6.3 - that filing a report awards points, exactly once, atomically.
  *
  * <p>Runs against the real database. Every test here is either transactional
  * by inheriting {@link AbstractIntegrationTest} (rolled back by the test
  * framework) or ends in a rollback of its own, so the suite leaves no rows
- * behind — this project ships an empty database on purpose, and a test that
+ * behind - this project ships an empty database on purpose, and a test that
  * seeded it would be the first crack in that.
  */
 class PointsAwardIntegrationTest extends AbstractIntegrationTest {
@@ -47,6 +48,9 @@ class PointsAwardIntegrationTest extends AbstractIntegrationTest {
 	@Autowired
 	private PointsLedgerRepository ledger;
 
+	@Autowired
+	private PointsService points;
+
 	@MockitoSpyBean
 	private PointsLedgerRepository ledgerSpy;
 
@@ -62,7 +66,7 @@ class PointsAwardIntegrationTest extends AbstractIntegrationTest {
 
 	@Test
 	void reportWritesExactlyOneAward() {
-		ComplaintResponse created = complaintService.create(request(), TestJwts.newUser());
+		ComplaintResponse created = complaintService.create(request(), testPhoto(),TestJwts.newUser());
 
 		UUID complaintId = Objects.requireNonNull(
 				complaints.findByTrackingId(created.trackingId()).orElseThrow().getId());
@@ -73,7 +77,7 @@ class PointsAwardIntegrationTest extends AbstractIntegrationTest {
 		assertThat(rows).hasSize(1);
 		PointsLedger award = rows.get(0);
 		assertThat(award.getActionType()).isEqualTo(PointsAction.REPORT_SUBMITTED);
-		// The value comes from the enum, not a literal here — a test that
+		// The value comes from the enum, not a literal here - a test that
 		// hard-codes 10 stops noticing when the two definitions diverge.
 		assertThat(award.getPoints()).isEqualTo(PointsAction.REPORT_SUBMITTED.points());
 		assertThat(award.getRelatedComplaintId()).isEqualTo(complaintId);
@@ -84,14 +88,30 @@ class PointsAwardIntegrationTest extends AbstractIntegrationTest {
 		assertThat(PointsAction.REPORT_SUBMITTED.points()).isEqualTo(10);
 		assertThat(PointsAction.REPORT_SUBMITTED.isLive()).isTrue();
 
-		// REPORT_CONFIRMED_GENUINE needs Phase 3 (CV) and CLEANUP_ACCEPTED is
-		// deliberately never issued (see its javadoc) — both still dormant.
-		assertThat(PointsAction.REPORT_CONFIRMED_GENUINE.isLive()).isFalse();
+		// CLEANUP_ACCEPTED is deliberately never issued; points arrive when an
+		// admin verifies submitted proof.
 		assertThat(PointsAction.CLEANUP_ACCEPTED.isLive()).isFalse();
 
-		// Phase 5 (cleanups) wired these up — see CleanupFlowIntegrationTest.
+		// Phase 5 (cleanups) wired these up - see CleanupFlowIntegrationTest.
 		assertThat(PointsAction.ISSUE_RESOLVED.isLive()).isTrue();
 		assertThat(PointsAction.OWN_REPORT_RESOLVED.isLive()).isTrue();
+	}
+
+	@Test
+	void myStandingReturnsTheUsersTotalAndTier() {
+		Jwt reporter = TestJwts.newUser();
+		ComplaintResponse first = complaintService.create(request(), testPhoto(),reporter);
+		ComplaintResponse second = complaintService.create(request(), testPhoto(),reporter);
+
+		UUID reporterId = complaints.findByTrackingId(first.trackingId())
+				.orElseThrow()
+				.getUser()
+				.getId();
+
+		assertThat(complaints.findByTrackingId(second.trackingId())).isPresent();
+		assertThat(points.myStanding(reporterId).totalPoints())
+				.isEqualTo(2L * PointsAction.REPORT_SUBMITTED.points());
+		assertThat(points.myStanding(reporterId).tier()).isEqualTo(Tier.ROOKIE);
 	}
 
 	/**
@@ -101,7 +121,7 @@ class PointsAwardIntegrationTest extends AbstractIntegrationTest {
 	 * transaction with {@code Propagation.NOT_SUPPORTED}: the framework's
 	 * automatic rollback would hide whether the application rolled back on its
 	 * own. The ledger insert is forced to throw, and the complaint must not
-	 * survive it — a report that saved while its award did not would leave the
+	 * survive it - a report that saved while its award did not would leave the
 	 * ledger a permanently incomplete record of what happened, with no way to
 	 * tell which reports were missed. Because nothing rolls this one back
 	 * automatically, the assertions below are also the proof that it leaves no
@@ -110,7 +130,7 @@ class PointsAwardIntegrationTest extends AbstractIntegrationTest {
 	// Unlike the generics false positive fixed in PointsService, this one is
 	// real: ArgumentMatchers.any(Class) returns Primitives.defaultValue(...),
 	// which for a reference type is genuinely null (confirmed in the Mockito
-	// bytecode) — it exists only as a placeholder consumed by the matcher
+	// bytecode) - it exists only as a placeholder consumed by the matcher
 	// registration; `save()`'s real body never runs in this stub, so nothing is
 	// ever handed a null PointsLedger. Suppressing on the local variable alone
 	// does not reach this: JDT's null-flow tracking follows the variable past
@@ -128,7 +148,7 @@ class PointsAwardIntegrationTest extends AbstractIntegrationTest {
 		doThrow(new IllegalStateException("ledger unavailable"))
 				.when(ledgerSpy).save(any(PointsLedger.class));
 
-		assertThatThrownBy(() -> complaintService.create(request(), TestJwts.newUser()))
+		assertThatThrownBy(() -> complaintService.create(request(), testPhoto(),TestJwts.newUser()))
 				.isInstanceOf(IllegalStateException.class);
 
 		assertThat(complaints.count()).isEqualTo(complaintsBefore);

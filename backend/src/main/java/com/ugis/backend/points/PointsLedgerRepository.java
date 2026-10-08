@@ -78,6 +78,13 @@ public interface PointsLedgerRepository extends JpaRepository<PointsLedger, UUID
 			""", nativeQuery = true)
 	long countOverall();
 
+	@Query(value = """
+			SELECT COALESCE(SUM(points), 0)
+			FROM points_ledger
+			WHERE user_id = :userId
+			""", nativeQuery = true)
+	long totalPointsFor(@Param("userId") UUID userId);
+
 	/**
 	 * Standings within one zone.
 	 *

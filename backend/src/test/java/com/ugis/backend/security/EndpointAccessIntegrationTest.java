@@ -1,6 +1,8 @@
 package com.ugis.backend.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
 
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
@@ -17,10 +19,12 @@ import java.util.regex.Pattern;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.core.io.ByteArrayResource;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -28,9 +32,12 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
 import org.springframework.lang.NonNull;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
@@ -42,6 +49,7 @@ import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 import com.sun.net.httpserver.HttpServer;
 import com.ugis.backend.complaint.ComplaintRepository;
+import com.ugis.backend.storage.PhotoStorage;
 import com.ugis.backend.points.PointsAction;
 import com.ugis.backend.points.PointsLedger;
 import com.ugis.backend.points.PointsLedgerRepository;
@@ -119,6 +127,19 @@ class EndpointAccessIntegrationTest {
 
 	@Autowired
 	private TestRestTemplate rest;
+
+	/**
+	 * Report create stores a photo in the same transaction now. This suite is
+	 * about who may call an endpoint, not image handling, so storage is mocked
+	 * to a fixed URL rather than run for real.
+	 */
+	@MockitoBean
+	private PhotoStorage photoStorage;
+
+	@BeforeEach
+	void stubPhotoStorage() {
+		lenient().when(photoStorage.store(any())).thenReturn("/uploads/test/report.jpg");
+	}
 
 	@Autowired
 	private UserRepository users;
@@ -218,6 +239,11 @@ class EndpointAccessIntegrationTest {
 		assertThat(get("/api/profile", null).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
 	}
 
+	@Test
+	void ownPointsRequireAuth() {
+		assertThat(get("/api/points/me", null).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+	}
+
 	// ---------------------------------------------------------------
 	// Admin vs non-admin — enforced on the backend, not the frontend
 	// ---------------------------------------------------------------
@@ -291,6 +317,27 @@ class EndpointAccessIntegrationTest {
 				account -> assertThat(account.getId()).isEqualTo(created.getId()));
 	}
 
+	@Test
+	void ownPointsReturnTheAuthenticatedUsersTotalAndTier() throws Exception {
+		UUID subject = UUID.randomUUID();
+		createdAccounts.add(subject);
+		User citizen = users.save(new User(subject, "points-me@example.test", "Points Me"));
+
+		PointsLedger first = ledger.save(PointsLedger.award(
+				citizen.getId(), PointsAction.REPORT_SUBMITTED, null));
+		PointsLedger second = ledger.save(PointsLedger.award(
+				citizen.getId(), PointsAction.ISSUE_RESOLVED, null));
+		createdLedgerIds.add(first.getId());
+		createdLedgerIds.add(second.getId());
+
+		String token = sign(subject, "points-me@example.test", Instant.now().plus(5, ChronoUnit.MINUTES));
+		ResponseEntity<String> response = get("/api/points/me", token);
+
+		assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+		assertThat(response.getBody()).contains("\"totalPoints\":40");
+		assertThat(response.getBody()).contains("\"tier\":\"ROOKIE\"");
+	}
+
 	// ---------------------------------------------------------------
 	// Admin is verify-only — a real-device bug fix (see BUGS_AND_FIXES.md).
 	// Admin both doing and judging the work is a conflict of interest, so it
@@ -312,7 +359,7 @@ class EndpointAccessIntegrationTest {
 				{"description":"A description long enough to satisfy the ten character minimum.",
 				 "issueType":"POTHOLE","latitude":12.9756,"longitude":77.6068}
 				""";
-		ResponseEntity<String> response = post("/api/complaints", token, body);
+		ResponseEntity<String> response = postReport(token, body);
 
 		assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
 	}
@@ -329,7 +376,7 @@ class EndpointAccessIntegrationTest {
 				{"description":"A description long enough to satisfy the ten character minimum.",
 				 "issueType":"POTHOLE","latitude":12.9756,"longitude":77.6068}
 				""";
-		ResponseEntity<String> created = post("/api/complaints", reporterToken, reportBody);
+		ResponseEntity<String> created = postReport(reporterToken, reportBody);
 		assertThat(created.getStatusCode()).isEqualTo(HttpStatus.CREATED);
 		String trackingId = extractTrackingId(Objects.requireNonNull(created.getBody()));
 		createdComplaintTrackingIds.add(trackingId);
@@ -384,6 +431,32 @@ class EndpointAccessIntegrationTest {
 			headers.setContentType(MediaType.APPLICATION_JSON);
 		}
 		return rest.exchange(url(path), HttpMethod.POST, new HttpEntity<>(jsonBody, headers), String.class);
+	}
+
+	/**
+	 * Submit a report the way a phone does now: a multipart request with the
+	 * JSON fields in a {@code report} part and a photo in a {@code file} part.
+	 */
+	private ResponseEntity<String> postReport(String token, String reportJson) {
+		HttpHeaders headers = headers(token);
+		headers.setContentType(MediaType.MULTIPART_FORM_DATA);
+
+		HttpHeaders jsonPart = new HttpHeaders();
+		jsonPart.setContentType(MediaType.APPLICATION_JSON);
+
+		ByteArrayResource photo = new ByteArrayResource(new byte[] { 1, 2, 3 }) {
+			@Override
+			public String getFilename() {
+				return "report.jpg";
+			}
+		};
+
+		MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
+		body.add("report", new HttpEntity<>(reportJson, jsonPart));
+		body.add("file", photo);
+
+		return rest.exchange(url("/api/complaints"), HttpMethod.POST,
+				new HttpEntity<>(body, headers), String.class);
 	}
 
 	private String url(String path) {

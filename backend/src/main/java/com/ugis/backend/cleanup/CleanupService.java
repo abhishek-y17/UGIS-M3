@@ -1,7 +1,10 @@
 package com.ugis.backend.cleanup;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -16,8 +19,10 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import com.ugis.backend.cleanup.dto.AcceptCleanupRequest;
+import com.ugis.backend.cleanup.dto.AddCleanupParticipantRequest;
 import com.ugis.backend.cleanup.dto.AdminCleanupSummary;
 import com.ugis.backend.cleanup.dto.CleanupInfo;
+import com.ugis.backend.cleanup.dto.CleanupParticipantSummary;
 import com.ugis.backend.cleanup.dto.MyCleanupSummary;
 import com.ugis.backend.common.ConflictException;
 import com.ugis.backend.common.ForbiddenException;
@@ -29,7 +34,10 @@ import com.ugis.backend.points.PointsService;
 import com.ugis.backend.storage.PhotoStorage;
 import com.ugis.backend.user.AccountService;
 import com.ugis.backend.user.User;
+import com.ugis.backend.user.UserRepository;
 import com.ugis.backend.user.UserRole;
+import com.ugis.backend.user.UsernamePolicy;
+import com.ugis.backend.ward.Ward;
 import com.ugis.backend.ward.WardRepository;
 
 import lombok.extern.slf4j.Slf4j;
@@ -46,19 +54,25 @@ public class CleanupService {
 
 	private static final List<CleanupStatus> ACTIVE_STATUSES =
 			List.of(CleanupStatus.ACCEPTED, CleanupStatus.PROOF_SUBMITTED);
-
 	private final CleanupRepository cleanups;
+	private final CleanupParticipantRepository participants;
 	private final ComplaintRepository complaints;
 	private final AccountService accounts;
+	private final UserRepository users;
+	private final UsernamePolicy usernamePolicy;
 	private final WardRepository wards;
 	private final PhotoStorage photoStorage;
 	private final PointsService points;
 
-	public CleanupService(CleanupRepository cleanups, ComplaintRepository complaints,
-			AccountService accounts, WardRepository wards, PhotoStorage photoStorage, PointsService points) {
+	public CleanupService(CleanupRepository cleanups, CleanupParticipantRepository participants,
+			ComplaintRepository complaints, AccountService accounts, UserRepository users,
+			UsernamePolicy usernamePolicy, WardRepository wards, PhotoStorage photoStorage, PointsService points) {
 		this.cleanups = cleanups;
+		this.participants = participants;
 		this.complaints = complaints;
 		this.accounts = accounts;
+		this.users = users;
+		this.usernamePolicy = usernamePolicy;
 		this.wards = wards;
 		this.photoStorage = photoStorage;
 		this.points = points;
@@ -89,6 +103,8 @@ public class CleanupService {
 
 		try {
 			cleanup = cleanups.save(cleanup);
+			CleanupParticipant ownerParticipant = approvedParticipant(cleanup, owner, owner, cleanup.getAcceptedAt());
+			participants.save(ownerParticipant);
 		} catch (DataIntegrityViolationException e) {
 			// The partial unique index is the real guard against two owners
 			// racing to accept the same complaint; the status check above is
@@ -99,7 +115,7 @@ public class CleanupService {
 		complaint.setStatus(ComplaintStatus.IN_PROGRESS);
 		complaints.save(complaint);
 
-		return CleanupInfo.from(cleanup);
+		return info(cleanup);
 	}
 
 	/**
@@ -134,7 +150,7 @@ public class CleanupService {
 		cleanup.setSubmittedAt(Instant.now());
 		cleanup.setStatus(CleanupStatus.PROOF_SUBMITTED);
 
-		return CleanupInfo.from(cleanups.save(cleanup));
+		return info(cleanups.save(cleanup));
 	}
 
 	/** N comma-separated names = N participants, always — see {@link #submitProof}. */
@@ -180,8 +196,17 @@ public class CleanupService {
 		complaint.setStatus(ComplaintStatus.RESOLVED);
 		complaints.save(complaint);
 
-		points.awardIssueResolved(
-				Objects.requireNonNull(cleanup.getOwner().getId()), Objects.requireNonNull(complaint.getId()));
+		List<CleanupParticipant> approved = participants.findAllByCleanup_IdAndStatusIn(
+				Objects.requireNonNull(cleanup.getId()), List.of(CleanupParticipantStatus.APPROVED));
+		if (approved.isEmpty()) {
+			points.awardIssueResolved(
+					Objects.requireNonNull(cleanup.getOwner().getId()), Objects.requireNonNull(complaint.getId()));
+		} else {
+			for (CleanupParticipant participant : approved) {
+				points.awardIssueResolved(
+						Objects.requireNonNull(participant.getUser().getId()), Objects.requireNonNull(complaint.getId()));
+			}
+		}
 		points.awardOwnReportResolved(
 				complaint.getUser() == null ? null : complaint.getUser().getId(),
 				Objects.requireNonNull(complaint.getId()));
@@ -214,7 +239,105 @@ public class CleanupService {
 	public Optional<CleanupInfo> current(String trackingId) {
 		Complaint complaint = findComplaint(trackingId);
 		return cleanups.findFirstByComplaint_IdOrderByAcceptedAtDesc(complaint.getId())
-				.map(c -> CleanupInfo.from(c));
+				.map(this::info);
+	}
+
+	@Transactional
+	public CleanupInfo invite(String trackingId, AddCleanupParticipantRequest request, Jwt jwt) {
+		Cleanup cleanup = activeCleanupForOwner(trackingId, jwt);
+		UsernamePolicy.UsernameCandidate username = usernamePolicy.requireUsable(request.username());
+		User invited = users.findByUsernameNormalized(username.normalized())
+				.orElseThrow(() -> new NotFoundException("No user found with username @" + username.username()));
+		requireNotAdmin(invited, "Admin accounts cannot participate in cleanups");
+		User owner = cleanup.getOwner();
+
+		CleanupParticipant participant = participants
+				.findByCleanup_IdAndUser_Id(Objects.requireNonNull(cleanup.getId()), Objects.requireNonNull(invited.getId()))
+				.orElseGet(() -> {
+					CleanupParticipant created = new CleanupParticipant();
+					created.setCleanup(cleanup);
+					created.setUser(invited);
+					return created;
+				});
+		if (participant.getStatus() == CleanupParticipantStatus.APPROVED) {
+			throw new ConflictException("This user is already approved for the cleanup");
+		}
+		participant.setStatus(CleanupParticipantStatus.INVITED);
+		participant.setInvitedBy(owner.getId());
+		participant.setRequestedAt(null);
+		participant.setApprovedAt(null);
+		participants.save(participant);
+		return info(cleanup);
+	}
+
+	@Transactional
+	public CleanupInfo apply(String trackingId, Jwt jwt) {
+		Cleanup cleanup = activeCleanup(trackingId);
+		User caller = accounts.findOrCreate(jwt);
+		requireNotAdmin(caller, "Admin accounts cannot participate in cleanups");
+		UUID cleanupId = Objects.requireNonNull(cleanup.getId());
+		UUID callerId = Objects.requireNonNull(caller.getId());
+		if (cleanup.getOwner().getId().equals(callerId)) {
+			return info(cleanup);
+		}
+
+		CleanupParticipant participant = participants.findByCleanup_IdAndUser_Id(cleanupId, callerId)
+				.orElseGet(() -> {
+					CleanupParticipant created = new CleanupParticipant();
+					created.setCleanup(cleanup);
+					created.setUser(caller);
+					return created;
+				});
+		if (participant.getStatus() == CleanupParticipantStatus.APPROVED) {
+			return info(cleanup);
+		}
+		participant.setStatus(CleanupParticipantStatus.REQUESTED);
+		participant.setRequestedAt(Instant.now());
+		participant.setApprovedAt(null);
+		participants.save(participant);
+		return info(cleanup);
+	}
+
+	@Transactional
+	public CleanupInfo acceptInvite(String trackingId, Jwt jwt) {
+		Cleanup cleanup = activeCleanup(trackingId);
+		User caller = accounts.findOrCreate(jwt);
+		CleanupParticipant participant = participants
+				.findByCleanup_IdAndUser_Id(Objects.requireNonNull(cleanup.getId()), Objects.requireNonNull(caller.getId()))
+				.orElseThrow(() -> new NotFoundException("No cleanup invitation found for your account"));
+		if (participant.getStatus() != CleanupParticipantStatus.INVITED) {
+			throw new ConflictException("Only invited users can accept an invitation");
+		}
+		participant.setStatus(CleanupParticipantStatus.APPROVED);
+		participant.setApprovedAt(Instant.now());
+		participants.save(participant);
+		return info(cleanup);
+	}
+
+	@Transactional
+	public CleanupInfo approveParticipant(String trackingId, UUID participantId, Jwt jwt) {
+		Cleanup cleanup = activeCleanupForOwner(trackingId, jwt);
+		CleanupParticipant participant = participantForCleanup(cleanup, Objects.requireNonNull(participantId));
+		if (participant.getStatus() == CleanupParticipantStatus.APPROVED) {
+			return info(cleanup);
+		}
+		participant.setStatus(CleanupParticipantStatus.APPROVED);
+		participant.setApprovedAt(Instant.now());
+		participants.save(participant);
+		return info(cleanup);
+	}
+
+	@Transactional
+	public CleanupInfo rejectParticipant(String trackingId, UUID participantId, Jwt jwt) {
+		Cleanup cleanup = activeCleanupForOwner(trackingId, jwt);
+		CleanupParticipant participant = participantForCleanup(cleanup, Objects.requireNonNull(participantId));
+		if (cleanup.getOwner().getId().equals(participant.getUser().getId())) {
+			throw new ConflictException("The cleanup owner cannot be removed from participants");
+		}
+		participant.setStatus(CleanupParticipantStatus.REJECTED);
+		participant.setApprovedAt(null);
+		participants.save(participant);
+		return info(cleanup);
 	}
 
 	@Transactional(readOnly = true)
@@ -232,10 +355,45 @@ public class CleanupService {
 	@Transactional(readOnly = true)
 	public Page<MyCleanupSummary> mine(Jwt jwt, Pageable pageable) {
 		User caller = accounts.findOrCreate(jwt);
-		return cleanups.findAllByOwner_IdOrderByAcceptedAtDesc(caller.getId(), pageable)
-				.map(c -> MyCleanupSummary.from(c, wardZoneLabel(c.getComplaint().getWardId())));
+		Page<Cleanup> page = cleanups.findAllByOwner_IdOrderByAcceptedAtDesc(caller.getId(), pageable);
+		List<UUID> wardIds = new ArrayList<>();
+		for (Cleanup c : page.getContent()) {
+			UUID wardId = c.getComplaint().getWardId();
+			if (wardId != null && !wardIds.contains(wardId)) {
+				wardIds.add(wardId);
+			}
+		}
+
+		Map<UUID, String> labels = new LinkedHashMap<>();
+		for (Ward w : wards.findAllById(wardIds)) {
+			labels.put(w.getId(), "Ward %s — %s, %s".formatted(w.getWardId(), w.getWardName(), w.getZoneName()));
+		}
+
+		return page.map(c -> MyCleanupSummary.from(c, labels.get(c.getComplaint().getWardId())));
 	}
 
+	@Transactional(readOnly = true)
+	public Page<MyCleanupSummary> participationMine(Jwt jwt, Pageable pageable) {
+		User caller = accounts.findOrCreate(jwt);
+		Page<CleanupParticipant> mine = participants.findAllByUser_IdOrderByCreatedAtDesc(caller.getId(), pageable);
+		List<UUID> wardIds = new ArrayList<>();
+		for (CleanupParticipant p : mine.getContent()) {
+			UUID wardId = p.getCleanup().getComplaint().getWardId();
+			if (wardId != null && !wardIds.contains(wardId)) {
+				wardIds.add(wardId);
+			}
+		}
+		Map<UUID, String> labels = new LinkedHashMap<>();
+		for (Ward w : wards.findAllById(wardIds)) {
+			labels.put(w.getId(), "Ward %s — %s, %s".formatted(w.getWardId(), w.getWardName(), w.getZoneName()));
+		}
+		return mine.map(p -> MyCleanupSummary.from(
+				p,
+				labels.get(p.getCleanup().getComplaint().getWardId()),
+				approvedCount(p.getCleanup())));
+	}
+
+	@SuppressWarnings("unused")
 	private String wardZoneLabel(UUID wardId) {
 		if (wardId == null) {
 			return null;
@@ -253,6 +411,58 @@ public class CleanupService {
 	private Cleanup findCleanup(@NonNull UUID cleanupId) {
 		return cleanups.findById(cleanupId)
 				.orElseThrow(() -> new NotFoundException("No cleanup found with id " + cleanupId));
+	}
+
+	private Cleanup activeCleanup(String trackingId) {
+		Complaint complaint = findComplaint(trackingId);
+		return cleanups.findFirstByComplaint_IdAndStatusIn(
+				Objects.requireNonNull(complaint.getId()), ACTIVE_STATUSES)
+				.orElseThrow(() -> new ConflictException("This report has no active cleanup"));
+	}
+
+	private Cleanup activeCleanupForOwner(String trackingId, Jwt jwt) {
+		Cleanup cleanup = activeCleanup(trackingId);
+		User caller = accounts.findOrCreate(jwt);
+		if (!cleanup.getOwner().getId().equals(caller.getId())) {
+			throw new ForbiddenException("Only the cleanup owner can manage participants");
+		}
+		return cleanup;
+	}
+
+	private CleanupParticipant participantForCleanup(Cleanup cleanup, @NonNull UUID participantId) {
+		CleanupParticipant participant = participants.findById(participantId)
+				.orElseThrow(() -> new NotFoundException("No cleanup participant found with id " + participantId));
+		if (!Objects.equals(participant.getCleanup().getId(), cleanup.getId())) {
+			throw new NotFoundException("No cleanup participant found with id " + participantId);
+		}
+		return participant;
+	}
+
+	private CleanupInfo info(Cleanup cleanup) {
+		List<CleanupParticipantSummary> summaries = participants
+				.findAllByCleanup_IdOrderByCreatedAtAsc(Objects.requireNonNull(cleanup.getId()))
+				.stream()
+				.map(CleanupParticipantSummary::from)
+				.toList();
+		return CleanupInfo.from(cleanup, summaries);
+	}
+
+	private int approvedCount(Cleanup cleanup) {
+		return participants
+				.findAllByCleanup_IdAndStatusIn(Objects.requireNonNull(cleanup.getId()),
+						List.of(CleanupParticipantStatus.APPROVED))
+				.size();
+	}
+
+	@NonNull
+	private static CleanupParticipant approvedParticipant(Cleanup cleanup, User user, User invitedBy, Instant approvedAt) {
+		CleanupParticipant participant = new CleanupParticipant();
+		participant.setCleanup(cleanup);
+		participant.setUser(user);
+		participant.setInvitedBy(invitedBy.getId());
+		participant.setStatus(CleanupParticipantStatus.APPROVED);
+		participant.setApprovedAt(approvedAt == null ? Instant.now() : approvedAt);
+		return participant;
 	}
 
 	private static String blankToNull(String value) {

@@ -48,7 +48,7 @@ class LeaderboardQueryIntegrationTest extends AbstractIntegrationTest {
 	private void report(Jwt reporter, double lat, double lng) {
 		complaints.create(new CreateComplaintRequest(
 				"A description long enough to satisfy the minimum length rule.",
-				IssueType.POTHOLE, lat, lng, "Test address", null), reporter);
+				IssueType.POTHOLE, lat, lng, "Test address", null), testPhoto(), reporter);
 	}
 
 	@Test
@@ -60,7 +60,7 @@ class LeaderboardQueryIntegrationTest extends AbstractIntegrationTest {
 		report(threeReports, ZONE_A_LAT, ZONE_A_LNG);
 		report(oneReport, ZONE_A_LAT, ZONE_A_LNG);
 
-		LeaderboardPage board = points.overall(0, 20);
+		LeaderboardPage board = points.overall(0, 100);
 
 		assertThat(board.scope()).isEqualTo("OVERALL");
 		assertThat(board.entries()).hasSizeGreaterThanOrEqualTo(2);
@@ -88,7 +88,7 @@ class LeaderboardQueryIntegrationTest extends AbstractIntegrationTest {
 		report(TestJwts.of(UUID.randomUUID(), "tied-one@example.test", "Tied One"), ZONE_A_LAT, ZONE_A_LNG);
 		report(TestJwts.of(UUID.randomUUID(), "tied-two@example.test", "Tied Two"), ZONE_A_LAT, ZONE_A_LNG);
 
-		LeaderboardPage board = points.overall(0, 20);
+		LeaderboardPage board = points.overall(0, 100);
 
 		// RANK(), not ROW_NUMBER(): two citizens on the same score are joint, and
 		// numbering them differently would invent a distinction the data lacks.
@@ -112,7 +112,7 @@ class LeaderboardQueryIntegrationTest extends AbstractIntegrationTest {
 
 		LeaderboardEntry inA = entryFor(points.byZone(ZONE_A_KEY, 0, 20), "Split Across Zones");
 		LeaderboardEntry inB = entryFor(points.byZone(ZONE_B_KEY, 0, 20), "Split Across Zones");
-		LeaderboardEntry overall = entryFor(points.overall(0, 20), "Split Across Zones");
+		LeaderboardEntry overall = entryFor(points.overall(0, 100), "Split Across Zones");
 
 		assertThat(inA.points()).isEqualTo(2L * perReport);
 		assertThat(inB.points()).isEqualTo(perReport);

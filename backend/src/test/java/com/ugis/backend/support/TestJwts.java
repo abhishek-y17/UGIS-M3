@@ -47,6 +47,17 @@ public final class TestJwts {
 				.build();
 	}
 
+	public static Jwt of(UUID subject, String email, String name, String username) {
+		return Jwt.withTokenValue("test-token")
+				.header("alg", "none")
+				.subject(subject.toString())
+				.claim("email", email)
+				.claim("user_metadata", Map.of("full_name", name, "username", username))
+				.issuedAt(Instant.now())
+				.expiresAt(Instant.now().plusSeconds(3600))
+				.build();
+	}
+
 	/** A fresh, never-before-seen account each call — most tests want this. */
 	public static Jwt newUser() {
 		UUID id = UUID.randomUUID();

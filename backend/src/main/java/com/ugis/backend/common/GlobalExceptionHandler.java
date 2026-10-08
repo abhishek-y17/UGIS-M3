@@ -14,6 +14,8 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.MultipartException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import com.ugis.backend.storage.StorageException;
@@ -43,6 +45,11 @@ public class GlobalExceptionHandler {
 		return build(HttpStatus.FORBIDDEN, ex.getMessage(), null);
 	}
 
+	@ExceptionHandler(BadRequestException.class)
+	public ResponseEntity<Map<String, Object>> handleBadRequest(BadRequestException ex) {
+		return build(HttpStatus.BAD_REQUEST, ex.getMessage(), null);
+	}
+
 	/** Field-level validation failures — surfaced per field for inline UI errors. */
 	@ExceptionHandler(MethodArgumentNotValidException.class)
 	public ResponseEntity<Map<String, Object>> handleValidation(MethodArgumentNotValidException ex) {
@@ -64,6 +71,22 @@ public class GlobalExceptionHandler {
 	public ResponseEntity<Map<String, Object>> handleStorage(StorageException ex) {
 		log.warn("Upload rejected: {}", ex.getMessage());
 		return build(HttpStatus.BAD_REQUEST, ex.getMessage(), null);
+	}
+
+	/**
+	 * A multipart request that left out a required part ({@code report} or
+	 * {@code file} on report create), or one that could not be parsed as
+	 * multipart at all. Both are the caller's mistake — 400, not 500.
+	 */
+	@ExceptionHandler({ MissingServletRequestPartException.class, MultipartException.class })
+	public ResponseEntity<Map<String, Object>> handleMultipart(Exception ex) {
+		if (ex instanceof MissingServletRequestPartException missing) {
+			Map<String, String> fieldErrors = new TreeMap<>();
+			fieldErrors.put(missing.getRequestPartName(), "This part is required");
+			return build(HttpStatus.BAD_REQUEST, "Some parts of the request are missing", fieldErrors);
+		}
+		log.debug("Unparseable multipart request", ex);
+		return build(HttpStatus.BAD_REQUEST, "The upload could not be read", null);
 	}
 
 	/** Phone photos are large; say so plainly instead of returning a 500. */

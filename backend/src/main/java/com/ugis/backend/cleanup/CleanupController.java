@@ -14,6 +14,9 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.util.UUID;
+
+import com.ugis.backend.cleanup.dto.AddCleanupParticipantRequest;
 import com.ugis.backend.cleanup.dto.AcceptCleanupRequest;
 import com.ugis.backend.cleanup.dto.CleanupInfo;
 
@@ -42,6 +45,44 @@ public class CleanupController {
 			@Valid @RequestBody AcceptCleanupRequest request,
 			@AuthenticationPrincipal Jwt jwt) {
 		return ResponseEntity.status(HttpStatus.CREATED).body(service.accept(trackingId, request, jwt));
+	}
+
+	@PostMapping("/apply")
+	public CleanupInfo apply(
+			@PathVariable String trackingId,
+			@AuthenticationPrincipal Jwt jwt) {
+		return service.apply(trackingId, jwt);
+	}
+
+	@PostMapping("/participants")
+	public CleanupInfo invite(
+			@PathVariable String trackingId,
+			@Valid @RequestBody AddCleanupParticipantRequest request,
+			@AuthenticationPrincipal Jwt jwt) {
+		return service.invite(trackingId, request, jwt);
+	}
+
+	@PostMapping("/participants/me/accept")
+	public CleanupInfo acceptInvite(
+			@PathVariable String trackingId,
+			@AuthenticationPrincipal Jwt jwt) {
+		return service.acceptInvite(trackingId, jwt);
+	}
+
+	@PostMapping("/participants/{participantId}/approve")
+	public CleanupInfo approveParticipant(
+			@PathVariable String trackingId,
+			@PathVariable UUID participantId,
+			@AuthenticationPrincipal Jwt jwt) {
+		return service.approveParticipant(trackingId, participantId, jwt);
+	}
+
+	@PostMapping("/participants/{participantId}/reject")
+	public CleanupInfo rejectParticipant(
+			@PathVariable String trackingId,
+			@PathVariable UUID participantId,
+			@AuthenticationPrincipal Jwt jwt) {
+		return service.rejectParticipant(trackingId, participantId, jwt);
 	}
 
 	/**

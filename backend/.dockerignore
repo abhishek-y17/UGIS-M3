@@ -1,0 +1,15 @@
+# Keep secrets, build output, and local-only cruft out of the image context.
+target/
+.env
+.env.*
+!.env.example
+*.log
+uploads/
+admin-credentials.txt
+.mvn-home/
+HELP.md
+run-backend*.ps1
+.git
+.gitignore
+Dockerfile
+.dockerignore

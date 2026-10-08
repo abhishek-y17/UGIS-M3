@@ -28,6 +28,12 @@ public final class GeoJson {
 					complaints.stream().map(Feature::from).toList());
 		}
 
+		public static FeatureCollection ofRows(List<ComplaintRepository.MapFeatureRow> rows) {
+			return new FeatureCollection(
+					"FeatureCollection",
+					rows.stream().map(Feature::fromRow).toList());
+		}
+
 		public static FeatureCollection ofHotspots(List<ComplaintRepository.HotspotRow> rows) {
 			List<Feature> features = new java.util.ArrayList<>(rows.size());
 			for (int i = 0; i < rows.size(); i++) {
@@ -57,6 +63,27 @@ public final class GeoJson {
 			properties.put(
 					"thumbnailUrl",
 					c.getPhotos().isEmpty() ? null : c.getPhotos().get(0).getPhotoUrl());
+
+			return new Feature("Feature", geometry, properties);
+		}
+
+		/**
+		 * Same shape as {@link #from(Complaint)}, built from the flat
+		 * {@link ComplaintRepository.MapFeatureRow} projection so the map endpoint
+		 * never loads entities or lazily fetches photos. The property map is
+		 * assembled identically — same keys, same order — so the JSON is
+		 * byte-for-byte what the frontend already consumes.
+		 */
+		static Feature fromRow(ComplaintRepository.MapFeatureRow r) {
+			Geometry geometry = new Geometry("Point", List.of(r.getLng(), r.getLat()));
+
+			Map<String, Object> properties = new java.util.HashMap<>();
+			properties.put("trackingId", r.getTrackingId());
+			properties.put("issueType", r.getIssueType());
+			properties.put("status", r.getStatus());
+			properties.put("addressText", r.getAddressText());
+			properties.put("createdAt", r.getCreatedAt().toString());
+			properties.put("thumbnailUrl", r.getThumbnailUrl());
 
 			return new Feature("Feature", geometry, properties);
 		}

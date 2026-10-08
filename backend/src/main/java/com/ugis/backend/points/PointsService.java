@@ -13,23 +13,18 @@ import com.ugis.backend.points.dto.LeaderboardPage;
 import lombok.extern.slf4j.Slf4j;
 
 /**
- * Awards points and computes standings (roadmap 6.3, 6.4).
+ * Awards points and computes standings.
  *
- * <h2>Integrity gap, stated plainly</h2>
- *
- * <p>{@link PointsAction#REPORT_SUBMITTED} is awarded on submission with no
- * check that the report is genuine, because the thing that would check it — the
- * CV service in Phase 3 — does not exist. A fabricated report earns the same +10
- * as a real one today. This is a known, temporary hole, not an oversight, and
- * it is why {@link PointsAction#REPORT_CONFIRMED_GENUINE} is defined as a
- * separate award rather than a precondition: when classification lands, the
- * honest fix is to gate that bonus and to issue negative corrections against
- * submissions the classifier rejects, both of which this ledger already
- * supports without a schema change.
+ * <p>Spotix awards the report action itself, then awards cleanup and reporter
+ * resolution points only after admin verification. The OpenAI classifier helps
+ * fill the report form; it is not a fraud or proof-verification gate.
  */
 @Service
 @Slf4j
 public class PointsService {
+
+	public record MyStanding(long totalPoints, Tier tier) {
+	}
 
 	private final PointsLedgerRepository ledger;
 
@@ -43,11 +38,11 @@ public class PointsService {
 	 * <p>No {@code @Transactional} of its own, deliberately. It is called from
 	 * inside {@code ComplaintService.create}, and joining that caller's
 	 * transaction is the whole requirement: the complaint and its award commit
-	 * together or not at all. Annotating this {@code REQUIRES_NEW} — or letting
-	 * it run outside a transaction — would allow a complaint to exist with no
+	 * together or not at all. Annotating this {@code REQUIRES_NEW} - or letting
+	 * it run outside a transaction - would allow a complaint to exist with no
 	 * points, or points with no complaint.
 	 *
-	 * <p>Phase 7 removed anonymous reporting — submitting requires a login, so
+	 * <p>Phase 7 removed anonymous reporting - submitting requires a login, so
 	 * {@code userId} is always a real account, never null.
 	 *
 	 * @param userId      the reporter
@@ -67,7 +62,7 @@ public class PointsService {
 
 	/**
 	 * Records the award for a verified cleanup. Called only from
-	 * {@code CleanupService.verify} — see {@link PointsAction#ISSUE_RESOLVED} for
+	 * {@code CleanupService.verify} - see {@link PointsAction#ISSUE_RESOLVED} for
 	 * why this is the only party who can ever receive it: {@code ownerId} comes
 	 * from the cleanup's {@code owner_user_id}, a foreign key into {@code users},
 	 * never from the free-text {@code participant_names}.
@@ -76,7 +71,7 @@ public class PointsService {
 	 * {@link #awardReportSubmitted}: it joins the caller's transaction, so the
 	 * complaint's move to RESOLVED and this award commit together or not at all.
 	 *
-	 * @param ownerId     the cleanup's owner — never null; accepting a cleanup
+	 * @param ownerId     the cleanup's owner - never null; accepting a cleanup
 	 *                    requires an identified account, so there is always
 	 *                    someone to credit here, unlike an anonymous report
 	 * @param complaintId the complaint that was cleaned
@@ -93,7 +88,7 @@ public class PointsService {
 	}
 
 	/**
-	 * Records the award for the citizen whose report got resolved — who may or
+	 * Records the award for the citizen whose report got resolved - who may or
 	 * may not be the same person as the cleanup owner. v1 allows self-resolution
 	 * (a citizen reports and later cleans their own issue) and pays both awards
 	 * when it happens; closing that off needs verified identity strong enough to
@@ -104,7 +99,7 @@ public class PointsService {
 	 * {@link #awardIssueResolved}.
 	 *
 	 * @param reporterId  the original reporter, or null if the report was
-	 *                    anonymous — anonymous reports earn nothing here either,
+	 *                    anonymous - anonymous reports earn nothing here either,
 	 *                    same rule as {@link #awardReportSubmitted}
 	 * @param complaintId the complaint that was resolved
 	 */
@@ -137,6 +132,12 @@ public class PointsService {
 		List<LeaderboardRow> rows = ledger.byWard(wardId, size, page * size);
 		return LeaderboardPage.of("WARD", wardId.toString(), map(rows), page, size,
 				ledger.countByWard(wardId));
+	}
+
+	@Transactional(readOnly = true)
+	public MyStanding myStanding(UUID userId) {
+		long total = ledger.totalPointsFor(userId);
+		return new MyStanding(total, Tier.of(total));
 	}
 
 	private static List<LeaderboardEntry> map(List<LeaderboardRow> rows) {

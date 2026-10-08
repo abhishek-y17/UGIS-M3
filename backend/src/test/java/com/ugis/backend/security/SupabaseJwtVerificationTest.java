@@ -84,7 +84,7 @@ class SupabaseJwtVerificationTest {
 
 		String base = "http://localhost:" + jwksServer.getAddress().getPort();
 		issuer = base + "/auth/v1";
-		registry.add("app.supabase.url", () -> base);
+		registry.add("app.supabase.url", () -> base + "/");
 		registry.add("app.supabase.jwks-url", () -> base + "/jwks");
 	}
 

@@ -1,7 +1,16 @@
 package com.ugis.backend.support;
 
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
+
+import org.junit.jupiter.api.BeforeEach;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
+
+import com.ugis.backend.storage.PhotoStorage;
 
 /**
  * Base for every backend test that touches the real database.
@@ -30,4 +39,23 @@ import org.springframework.transaction.annotation.Transactional;
 @SpringBootTest
 @Transactional
 public abstract class AbstractIntegrationTest {
+
+	/**
+	 * Report create now stores a photo in the same transaction (see
+	 * {@code V12__complaints_require_photo.sql}). No integration test exercises
+	 * real disk storage, so it is mocked here once for the whole suite; a
+	 * subclass that needs a specific return value can still stub over this.
+	 */
+	@MockitoBean
+	protected PhotoStorage photoStorage;
+
+	/** A tiny valid-looking image part for {@code ComplaintService.create}. */
+	protected static MultipartFile testPhoto() {
+		return new MockMultipartFile("file", "report.jpg", "image/jpeg", new byte[] { 1, 2, 3 });
+	}
+
+	@BeforeEach
+	void stubPhotoStorage() {
+		lenient().when(photoStorage.store(any())).thenReturn("/uploads/test/report.jpg");
+	}
 }

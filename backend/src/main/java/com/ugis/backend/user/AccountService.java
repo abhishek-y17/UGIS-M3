@@ -3,9 +3,9 @@ package com.ugis.backend.user;
 import java.util.Map;
 import java.util.UUID;
 
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Resolves the local account for an authenticated Supabase identity, creating
@@ -29,16 +29,35 @@ import org.springframework.transaction.annotation.Transactional;
 public class AccountService {
 
 	private final UserRepository users;
+	private final UsernamePolicy usernames;
 
-	public AccountService(UserRepository users) {
+	public AccountService(UserRepository users, UsernamePolicy usernames) {
 		this.users = users;
+		this.usernames = usernames;
 	}
 
-	@Transactional
 	public User findOrCreate(Jwt jwt) {
 		UUID supabaseUid = UUID.fromString(jwt.getSubject());
 		return users.findBySupabaseUid(supabaseUid)
-				.orElseGet(() -> users.save(new User(supabaseUid, email(jwt), name(jwt))));
+				.orElseGet(() -> createAccount(supabaseUid, jwt));
+	}
+
+	/**
+	 * The frontend fires several authenticated requests in parallel right after
+	 * login, so two can both miss in {@link #findOrCreate} before either has
+	 * inserted. Each repository call here runs in its own transaction (no
+	 * class-level {@code @Transactional}), so the loser's insert fails cleanly
+	 * against the winner's already-committed row instead of aborting a shared
+	 * transaction — it just re-reads the row the winner created.
+	 */
+	private User createAccount(UUID supabaseUid, Jwt jwt) {
+		try {
+			String email = email(jwt);
+			UsernamePolicy.UsernameCandidate username = username(jwt, email);
+			return users.save(new User(supabaseUid, email, name(jwt), username.username(), username.normalized()));
+		} catch (DataIntegrityViolationException e) {
+			return users.findBySupabaseUid(supabaseUid).orElseThrow(() -> e);
+		}
 	}
 
 	/**
@@ -74,6 +93,53 @@ public class AccountService {
 		String email = email(jwt);
 		int at = email.indexOf('@');
 		return at > 0 ? email.substring(0, at) : email;
+	}
+
+	private UsernamePolicy.UsernameCandidate username(Jwt jwt, String email) {
+		Map<String, Object> metadata = jwt.getClaimAsMap("user_metadata");
+		if (metadata != null) {
+			String fromMetadata = asNonBlankString(metadata.get("username"));
+			if (fromMetadata != null) {
+				UsernamePolicy.UsernameCandidate candidate = usernames.requireUsable(fromMetadata);
+				if (users.existsByUsernameNormalized(candidate.normalized())) {
+					throw new com.ugis.backend.common.ConflictException("Username is already taken.");
+				}
+				return candidate;
+			}
+		}
+		return generatedUsername(email);
+	}
+
+	private UsernamePolicy.UsernameCandidate generatedUsername(String email) {
+		String local = email;
+		int at = email.indexOf('@');
+		if (at > 0) {
+			local = email.substring(0, at);
+		}
+		String base = local.toLowerCase(java.util.Locale.ROOT)
+				.replaceAll("[^a-z0-9_]", "_")
+				.replaceAll("_+", "_")
+				.replaceAll("^_+|_+$", "");
+		if (base.length() < UsernamePolicy.MIN_LENGTH) {
+			base = "user_" + base;
+		}
+		if (base.length() > UsernamePolicy.MAX_LENGTH) {
+			base = base.substring(0, UsernamePolicy.MAX_LENGTH);
+		}
+		if (!usernames.check(base).usable()) {
+			base = "spotix_user";
+		}
+
+		for (int i = 0; i < 100; i++) {
+			String suffix = i == 0 ? "" : "_" + i;
+			int maxBase = UsernamePolicy.MAX_LENGTH - suffix.length();
+			String candidate = base.length() > maxBase ? base.substring(0, maxBase) + suffix : base + suffix;
+			UsernamePolicy.UsernameCandidate checked = usernames.check(candidate);
+			if (checked.usable() && !users.existsByUsernameNormalized(checked.normalized())) {
+				return checked;
+			}
+		}
+		throw new IllegalStateException("Could not generate a unique username");
 	}
 
 	private static String asNonBlankString(Object value) {

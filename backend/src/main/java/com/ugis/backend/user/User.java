@@ -44,6 +44,12 @@ public class User {
 	@Column(nullable = false, length = 120)
 	private String name;
 
+	@Column(nullable = false, length = 24)
+	private String username;
+
+	@Column(name = "username_normalized", nullable = false, length = 24, unique = true)
+	private String usernameNormalized;
+
 	@Enumerated(EnumType.STRING)
 	@JdbcTypeCode(SqlTypes.NAMED_ENUM)
 	@Column(nullable = false, columnDefinition = "user_role")
@@ -52,9 +58,27 @@ public class User {
 	@Column(name = "created_at", nullable = false, insertable = false, updatable = false)
 	private Instant createdAt;
 
-	public User(UUID supabaseUid, String email, String name) {
+	public User(UUID supabaseUid, String email, String name, String username, String usernameNormalized) {
 		this.supabaseUid = supabaseUid;
 		this.email = email;
 		this.name = name;
+		this.username = username;
+		this.usernameNormalized = usernameNormalized;
+	}
+
+	public User(UUID supabaseUid, String email, String name) {
+		this(supabaseUid, email, name, fallbackUsername(email), fallbackUsername(email));
+	}
+
+	private static String fallbackUsername(String email) {
+		String local = email == null ? "user" : email.split("@", 2)[0];
+		String username = local.toLowerCase(java.util.Locale.ROOT)
+				.replaceAll("[^a-z0-9_]", "_")
+				.replaceAll("_+", "_")
+				.replaceAll("^_+|_+$", "");
+		if (username.length() < UsernamePolicy.MIN_LENGTH) {
+			username = "user_" + username;
+		}
+		return username.length() > 24 ? username.substring(0, 24) : username;
 	}
 }

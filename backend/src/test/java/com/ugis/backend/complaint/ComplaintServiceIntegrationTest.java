@@ -1,10 +1,17 @@
 package com.ugis.backend.complaint;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.multipart.MultipartFile;
 
+import com.ugis.backend.common.ForbiddenException;
 import com.ugis.backend.complaint.dto.ComplaintResponse;
 import com.ugis.backend.complaint.dto.CreateComplaintRequest;
 import com.ugis.backend.support.AbstractIntegrationTest;
@@ -51,11 +58,15 @@ class ComplaintServiceIntegrationTest extends AbstractIntegrationTest {
 				geocodedAddress);
 	}
 
+	private static MultipartFile fakeReportPhoto() {
+		return new MockMultipartFile("file", "report.jpg", "image/jpeg", new byte[] { 1, 2, 3 });
+	}
+
 	@Test
 	void typedLandmarkWinsOverEverything() {
 		ComplaintResponse created = complaintService.create(
 				request(MG_ROAD_LAT, MG_ROAD_LNG, "Opposite Trinity Metro station", "Some other street"),
-				TestJwts.newUser());
+				fakeReportPhoto(), TestJwts.newUser());
 
 		assertThat(created.addressText()).isEqualTo("Opposite Trinity Metro station");
 	}
@@ -64,7 +75,7 @@ class ComplaintServiceIntegrationTest extends AbstractIntegrationTest {
 	void geocodedAddressFillsInWhenLandmarkIsBlank() {
 		ComplaintResponse created = complaintService.create(
 				request(MG_ROAD_LAT, MG_ROAD_LNG, null, "MG Road, Ashok Nagar, Bengaluru"),
-				TestJwts.newUser());
+				fakeReportPhoto(), TestJwts.newUser());
 
 		assertThat(created.addressText()).isEqualTo("MG Road, Ashok Nagar, Bengaluru");
 	}
@@ -73,7 +84,7 @@ class ComplaintServiceIntegrationTest extends AbstractIntegrationTest {
 	void geocodedAddressFillsInWhenLandmarkIsWhitespaceOnly() {
 		ComplaintResponse created = complaintService.create(
 				request(MG_ROAD_LAT, MG_ROAD_LNG, "   ", "MG Road, Ashok Nagar, Bengaluru"),
-				TestJwts.newUser());
+				fakeReportPhoto(), TestJwts.newUser());
 
 		assertThat(created.addressText()).isEqualTo("MG Road, Ashok Nagar, Bengaluru");
 	}
@@ -86,7 +97,7 @@ class ComplaintServiceIntegrationTest extends AbstractIntegrationTest {
 						"Test fixture assumes MG Road resolves to a real ward"));
 
 		ComplaintResponse created = complaintService.create(
-				request(MG_ROAD_LAT, MG_ROAD_LNG, null, null), TestJwts.newUser());
+				request(MG_ROAD_LAT, MG_ROAD_LNG, null, null), fakeReportPhoto(), TestJwts.newUser());
 
 		assertThat(created.addressText())
 				.isEqualTo("Ward %s — %s, %s".formatted(ward.getWardId(), ward.getWardName(), ward.getZoneName()));
@@ -99,8 +110,60 @@ class ComplaintServiceIntegrationTest extends AbstractIntegrationTest {
 		assertThat(wards.findIdContaining(OUTSIDE_LNG, OUTSIDE_LAT)).isEmpty();
 
 		ComplaintResponse created = complaintService.create(
-				request(OUTSIDE_LAT, OUTSIDE_LNG, null, null), TestJwts.newUser());
+				request(OUTSIDE_LAT, OUTSIDE_LNG, null, null), fakeReportPhoto(), TestJwts.newUser());
 
 		assertThat(created.addressText()).isNull();
+	}
+
+	@Test
+	void createRejectsAReportWithNoPhoto() {
+		assertThatThrownBy(() -> complaintService.create(
+				request(MG_ROAD_LAT, MG_ROAD_LNG, "Test address", null), null, TestJwts.newUser()))
+				.isInstanceOf(com.ugis.backend.common.BadRequestException.class)
+				.hasMessageContaining("photo is required");
+	}
+
+	@Test
+	void createStoresTheSubmittedPhoto() {
+		when(photoStorage.store(any())).thenReturn("/uploads/test/on-create.jpg");
+
+		ComplaintResponse created = complaintService.create(
+				request(MG_ROAD_LAT, MG_ROAD_LNG, "Test address", null),
+				fakeReportPhoto(), TestJwts.newUser());
+
+		assertThat(created.photoUrls()).containsExactly("/uploads/test/on-create.jpg");
+	}
+
+	@Test
+	void ownerCanAttachAFurtherPhotoToTheirReport() {
+		when(photoStorage.store(any()))
+				.thenReturn("/uploads/test/on-create.jpg", "/uploads/test/added.jpg");
+		Jwt owner = TestJwts.newUser();
+		ComplaintResponse created = complaintService.create(
+				request(MG_ROAD_LAT, MG_ROAD_LNG, "Test address", null),
+				fakeReportPhoto(), owner);
+
+		ComplaintResponse updated = complaintService.attachPhoto(
+				created.trackingId(),
+				fakeReportPhoto(),
+				owner);
+
+		assertThat(updated.photoUrls())
+				.containsExactlyInAnyOrder("/uploads/test/on-create.jpg", "/uploads/test/added.jpg");
+	}
+
+	@Test
+	void anotherUserCannotAttachPhotoToSomeoneElsesReport() {
+		Jwt owner = TestJwts.newUser();
+		ComplaintResponse created = complaintService.create(
+				request(MG_ROAD_LAT, MG_ROAD_LNG, "Test address", null),
+				fakeReportPhoto(), owner);
+
+		assertThatThrownBy(() -> complaintService.attachPhoto(
+				created.trackingId(),
+				fakeReportPhoto(),
+				TestJwts.newUser()))
+				.isInstanceOf(ForbiddenException.class)
+				.hasMessageContaining("Only the report owner");
 	}
 }

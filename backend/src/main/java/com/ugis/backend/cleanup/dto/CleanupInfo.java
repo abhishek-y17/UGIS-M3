@@ -1,6 +1,8 @@
 package com.ugis.backend.cleanup.dto;
 
 import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
 
 import com.ugis.backend.cleanup.Cleanup;
 import com.ugis.backend.cleanup.CleanupStatus;
@@ -17,25 +19,39 @@ import com.ugis.backend.cleanup.CleanupStatus;
  */
 public record CleanupInfo(
 		CleanupStatus status,
+		UUID ownerUserId,
 		String ownerName,
 		Instant plannedAt,
 		String proofPhotoUrl,
 		String participantNames,
 		Integer participantCount,
+		List<CleanupParticipantSummary> participants,
 		Instant acceptedAt,
 		Instant submittedAt,
 		Instant verifiedAt) {
 
 	public static CleanupInfo from(Cleanup c) {
+		return from(c, List.of());
+	}
+
+	public static CleanupInfo from(Cleanup c, List<CleanupParticipantSummary> participants) {
 		return new CleanupInfo(
 				c.getStatus(),
+				c.getOwner().getId(),
 				c.getOwner().getName(),
 				c.getPlannedAt(),
 				c.getProofPhotoUrl(),
 				c.getParticipantNames(),
-				c.getParticipantCount(),
+				c.getParticipantCount() != null ? c.getParticipantCount() : approvedCount(participants),
+				participants,
 				c.getAcceptedAt(),
 				c.getSubmittedAt(),
 				c.getVerifiedAt());
+	}
+
+	private static int approvedCount(List<CleanupParticipantSummary> participants) {
+		return (int) participants.stream()
+				.filter(p -> p.status() == com.ugis.backend.cleanup.CleanupParticipantStatus.APPROVED)
+				.count();
 	}
 }

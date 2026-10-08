@@ -1,6 +1,7 @@
 package com.ugis.backend.complaint;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -19,14 +20,23 @@ public interface ComplaintRepository extends JpaRepository<Complaint, UUID> {
 
 	boolean existsByTrackingId(String trackingId);
 
-	@EntityGraph(attributePaths = "photos")
+	/*
+	 * The paginated finders below deliberately carry no `@EntityGraph`.
+	 *
+	 * Fetching a collection alongside a `Pageable` forces Hibernate to apply
+	 * the limit *in memory*: it loads every matching complaint and all their
+	 * photos, then slices. Measured on the deployed instance, `?size=1` cost
+	 * the same as `?size=100` — the whole table on every list request.
+	 *
+	 * Photos come from `findFirstThumbnails` instead: one extra indexed query
+	 * for the page, the same batch shape `ComplaintService.summarise` already
+	 * uses for ward labels. Pagination stays in SQL where it belongs.
+	 */
 	Page<Complaint> findAllBy(Pageable pageable);
 
-	@EntityGraph(attributePaths = "photos")
 	Page<Complaint> findAllByStatus(ComplaintStatus status, Pageable pageable);
 
 	/** 7.5 — one citizen's own reports, newest first, for the profile's "my activity" view. */
-	@EntityGraph(attributePaths = "photos")
 	Page<Complaint> findAllByUser_Id(UUID userId, Pageable pageable);
 
 	/**
@@ -34,7 +44,6 @@ public interface ComplaintRepository extends JpaRepository<Complaint, UUID> {
 	 * (set by {@code ComplaintService.assignWard}), so this is an ordinary
 	 * derived query — no join needed, unlike {@link #findAllByZoneKey}.
 	 */
-	@EntityGraph(attributePaths = "photos")
 	Page<Complaint> findAllByWardId(UUID wardId, Pageable pageable);
 
 	/**
@@ -44,12 +53,9 @@ public interface ComplaintRepository extends JpaRepository<Complaint, UUID> {
 	 * {@code PointsLedgerRepository.byZone}, for the reason documented there:
 	 * the bare zone code repeats across all five corporations.
 	 *
-	 * <p>Native, so {@code @EntityGraph} can't eager-fetch photos here the way
-	 * the derived queries above do — each returned complaint's photos load
-	 * lazily instead, one query apiece. Acceptable at this endpoint's page
-	 * size (capped at 100): a bounded handful of small extra queries, not
-	 * cause enough to hand-roll a JOIN FETCH over raw SQL for a rarely-used
-	 * filter.
+	 * <p>Photos are not fetched here, and do not need to be: like every other
+	 * paginated finder on this interface, the page's thumbnails are collected
+	 * afterwards by {@link #findFirstThumbnails}.
 	 */
 	@Query(value = """
 			SELECT c.* FROM complaints c
@@ -66,28 +72,137 @@ public interface ComplaintRepository extends JpaRepository<Complaint, UUID> {
 	Page<Complaint> findAllByZoneKey(@Param("zoneKey") String zoneKey, Pageable pageable);
 
 	/**
-	 * Everything inside a map viewport.
+	 * The first photo of each of the given complaints, in one query.
 	 *
-	 * {@code &&} is the PostGIS bounding-box overlap operator, which is what
-	 * makes the GIST index on {@code location} do the work instead of a
-	 * sequential scan. The cap is applied by the caller via {@link Pageable}.
+	 * <p>The list and map views show a single thumbnail per report, so loading
+	 * the whole {@code photos} collection to read {@code get(0)} was always
+	 * more than the caller needed — and doing it through a {@code Pageable}
+	 * cost the entire table (see the note on the finders above).
+	 *
+	 * <p>{@code DISTINCT ON} picks one row per complaint, and the {@code ORDER
+	 * BY} makes "first" mean the same thing it means in the map projection
+	 * below: oldest photo, id breaking any tie. Rides
+	 * {@code idx_complaint_photos_complaint_id}.
+	 *
+	 * <p>Never call with an empty collection — Postgres rejects {@code IN ()}.
+	 * {@code ComplaintService.summarise} returns early instead.
 	 */
 	@Query(value = """
-			SELECT * FROM complaints
-			WHERE location && ST_MakeEnvelope(:minLng, :minLat, :maxLng, :maxLat, 4326)
-			ORDER BY created_at DESC
+			SELECT DISTINCT ON (p.complaint_id)
+			       p.complaint_id AS "complaintId",
+			       p.photo_url    AS "photoUrl"
+			FROM complaint_photos p
+			WHERE p.complaint_id IN (:complaintIds)
+			ORDER BY p.complaint_id, p.created_at, p.id
 			""", nativeQuery = true)
-	List<Complaint> findWithinBounds(
+	List<ThumbnailRow> findFirstThumbnails(@Param("complaintIds") Collection<UUID> complaintIds);
+
+	/** One complaint's thumbnail, as returned by {@link #findFirstThumbnails}. */
+	interface ThumbnailRow {
+		UUID getComplaintId();
+
+		String getPhotoUrl();
+	}
+
+	/**
+	 * Map data for the GeoJSON endpoint: every column the map needs, and nothing
+	 * else, in one round trip.
+	 *
+	 * <p>A flat projection rather than {@link Complaint} entities on purpose.
+	 * Loading entities here meant {@link com.ugis.backend.complaint.dto.GeoJson}
+	 * touched {@code complaint.getPhotos()} for every row, and this native query
+	 * cannot carry an {@link EntityGraph} — so each of ~300 features fired its own
+	 * {@code SELECT ... FROM complaint_photos}, ~300 extra round trips to a
+	 * cross-region database (~8s in practice). The {@code LEFT JOIN LATERAL}
+	 * folds the first photo into the same result set: one query, no lazy loads.
+	 *
+	 * <p>{@code &&} is the PostGIS bounding-box overlap operator, which lets the
+	 * GIST index on {@code location} do the filtering instead of a sequential
+	 * scan. The lateral subquery rides {@code idx_complaint_photos_complaint_id}.
+	 */
+	@Query(value = """
+			SELECT c.tracking_id      AS "trackingId",
+			       c.issue_type::text AS "issueType",
+			       c.status::text     AS "status",
+			       c.address_text     AS "addressText",
+			       c.created_at       AS "createdAt",
+			       ST_X(c.location)   AS "lng",
+			       ST_Y(c.location)   AS "lat",
+			       ph.photo_url       AS "thumbnailUrl"
+			FROM complaints c
+			LEFT JOIN LATERAL (
+			    SELECT p.photo_url
+			    FROM complaint_photos p
+			    WHERE p.complaint_id = c.id
+			    ORDER BY p.created_at, p.id
+			    LIMIT 1
+			) ph ON true
+			WHERE c.location && ST_MakeEnvelope(:minLng, :minLat, :maxLng, :maxLat, 4326)
+			ORDER BY c.created_at DESC
+			LIMIT :limit
+			""", nativeQuery = true)
+	List<MapFeatureRow> findMapFeaturesWithinBounds(
 			@Param("minLng") double minLng,
 			@Param("minLat") double minLat,
 			@Param("maxLng") double maxLng,
 			@Param("maxLat") double maxLat,
-			Pageable pageable);
+			@Param("limit") int limit);
 
-	@EntityGraph(attributePaths = "photos")
-	List<Complaint> findBy(Pageable pageable);
+	/** As {@link #findMapFeaturesWithinBounds} but the whole table (capped). */
+	@Query(value = """
+			SELECT c.tracking_id      AS "trackingId",
+			       c.issue_type::text AS "issueType",
+			       c.status::text     AS "status",
+			       c.address_text     AS "addressText",
+			       c.created_at       AS "createdAt",
+			       ST_X(c.location)   AS "lng",
+			       ST_Y(c.location)   AS "lat",
+			       ph.photo_url       AS "thumbnailUrl"
+			FROM complaints c
+			LEFT JOIN LATERAL (
+			    SELECT p.photo_url
+			    FROM complaint_photos p
+			    WHERE p.complaint_id = c.id
+			    ORDER BY p.created_at, p.id
+			    LIMIT 1
+			) ph ON true
+			ORDER BY c.created_at DESC
+			LIMIT :limit
+			""", nativeQuery = true)
+	List<MapFeatureRow> findMapFeatures(@Param("limit") int limit);
+
+	/** One point on the map, flattened for {@link com.ugis.backend.complaint.dto.GeoJson}. */
+	interface MapFeatureRow {
+		String getTrackingId();
+
+		String getIssueType();
+
+		String getStatus();
+
+		String getAddressText();
+
+		Instant getCreatedAt();
+
+		double getLng();
+
+		double getLat();
+
+		String getThumbnailUrl();
+	}
 
 	long countByStatus(ComplaintStatus status);
+
+	@Query(value = """
+			SELECT issue_type AS "issueType",
+			       count(*) AS total,
+			       count(*) FILTER (WHERE status = 'REPORTED') AS reported,
+			       count(*) FILTER (WHERE status = 'IN_PROGRESS') AS "inProgress",
+			       count(*) FILTER (WHERE status = 'RESOLVED') AS resolved
+			FROM complaints
+			GROUP BY issue_type
+			ORDER BY count(*) DESC, issue_type ASC
+			""", nativeQuery = true)
+	List<IssueStatsRow> countByIssueType();
 
 	/**
 	 * 2.4.1 — every report within {@code radiusMeters} of a point, nearest first.
@@ -192,5 +307,17 @@ public interface ComplaintRepository extends JpaRepository<Complaint, UUID> {
 		double getLng();
 
 		double getLat();
+	}
+
+	interface IssueStatsRow {
+		String getIssueType();
+
+		long getTotal();
+
+		long getReported();
+
+		long getInProgress();
+
+		long getResolved();
 	}
 }

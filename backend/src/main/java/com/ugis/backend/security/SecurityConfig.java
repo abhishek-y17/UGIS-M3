@@ -67,12 +67,14 @@ public class SecurityConfig {
 				.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
 				.authorizeHttpRequests(auth -> auth
 						.requestMatchers("/api/admin/**").hasRole("ADMIN")
-						.requestMatchers("/api/auth/ping", "/api/profile").authenticated()
+						.requestMatchers("/api/auth/ping", "/api/profile", "/api/points/me").authenticated()
 						.requestMatchers(HttpMethod.GET, "/api/complaints/mine").authenticated()
 						.requestMatchers(HttpMethod.GET, "/api/cleanups/mine").authenticated()
 						.requestMatchers(HttpMethod.POST, "/api/complaints").authenticated()
 						.requestMatchers(HttpMethod.POST, "/api/complaints/*/photo").authenticated()
 						.requestMatchers(HttpMethod.POST, "/api/complaints/*/cleanup/accept").authenticated()
+						.requestMatchers(HttpMethod.POST, "/api/complaints/*/cleanup/apply").authenticated()
+						.requestMatchers(HttpMethod.POST, "/api/complaints/*/cleanup/participants/**").authenticated()
 						.requestMatchers(HttpMethod.POST, "/api/complaints/*/cleanup/proof").authenticated()
 						.anyRequest().permitAll())
 				.oauth2ResourceServer(oauth2 -> oauth2.jwt(jwt -> jwt.jwtAuthenticationConverter(authConverter)));

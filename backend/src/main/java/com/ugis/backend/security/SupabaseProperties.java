@@ -25,6 +25,9 @@ public record SupabaseProperties(String url, String jwksUrl) {
 
 	/** The {@code iss} claim Supabase stamps into its tokens, or null if {@link #url} isn't set. */
 	public String issuer() {
-		return (url == null || url.isBlank()) ? null : url.stripTrailing() + "/auth/v1";
+		if (url == null || url.isBlank()) {
+			return null;
+		}
+		return url.trim().replaceFirst("/+$", "") + "/auth/v1";
 	}
 }

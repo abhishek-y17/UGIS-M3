@@ -25,7 +25,15 @@ public record ComplaintSummary(
 		String thumbnailUrl,
 		Instant createdAt) {
 
-	public static ComplaintSummary from(Complaint c, String wardLabel) {
+	/**
+	 * @param thumbnailUrl the report's first photo, looked up in one batch by
+	 *                     {@code ComplaintService.summarise}. Passed in rather
+	 *                     than read from {@code c.getPhotos()}: touching the
+	 *                     lazy collection here is what forced every paginated
+	 *                     query to fetch the whole table (see
+	 *                     {@code ComplaintRepository#findFirstThumbnails}).
+	 */
+	public static ComplaintSummary from(Complaint c, String wardLabel, String thumbnailUrl) {
 		return new ComplaintSummary(
 				c.getTrackingId(),
 				c.getIssueType(),
@@ -34,7 +42,7 @@ public record ComplaintSummary(
 				c.getLocation().getX(),
 				c.getAddressText(),
 				wardLabel,
-				c.getPhotos().isEmpty() ? null : c.getPhotos().get(0).getPhotoUrl(),
+				thumbnailUrl,
 				c.getCreatedAt());
 	}
 }

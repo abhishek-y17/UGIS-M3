@@ -1,6 +1,5 @@
 package com.ugis.backend.cleanup;
 
-import java.util.List;
 import java.util.Map;
 
 import org.springframework.data.domain.Page;
@@ -44,10 +43,9 @@ public class MyCleanupsController {
 				Math.clamp(size, 1, MAX_PAGE_SIZE),
 				Sort.unsorted());
 
-		Page<MyCleanupSummary> result = service.mine(jwt, pageable);
-		List<MyCleanupSummary> items = result.getContent();
+		Page<MyCleanupSummary> result = service.participationMine(jwt, pageable);
 		return Map.of(
-				"items", items,
+				"items", result.getContent(),
 				"page", result.getNumber(),
 				"size", result.getSize(),
 				"totalItems", result.getTotalElements(),

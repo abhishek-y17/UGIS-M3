@@ -69,10 +69,10 @@ class ComplaintListFilterIntegrationTest extends AbstractIntegrationTest {
 	void wardFilterReturnsOnlyThatWardsReports() {
 		ComplaintResponse inWardA = complaintService.create(
 				request(ZONE_A_LAT, ZONE_A_LNG, "A description long enough for the ten character minimum."),
-				TestJwts.newUser());
+				testPhoto(), TestJwts.newUser());
 		complaintService.create(
 				request(ZONE_B_LAT, ZONE_B_LNG, "A different report in an entirely different ward."),
-				TestJwts.newUser());
+				testPhoto(), TestJwts.newUser());
 
 		UUID wardAId = wards.findIdContaining(ZONE_A_LNG, ZONE_A_LAT)
 				.orElseThrow(() -> new IllegalStateException("Test fixture assumes this point resolves to a ward"));
@@ -89,10 +89,10 @@ class ComplaintListFilterIntegrationTest extends AbstractIntegrationTest {
 	void zoneFilterReturnsOnlyThatZonesReports() {
 		ComplaintResponse inZoneA = complaintService.create(
 				request(ZONE_A_LAT, ZONE_A_LNG, "A report filed inside zone A for this test."),
-				TestJwts.newUser());
+				testPhoto(), TestJwts.newUser());
 		ComplaintResponse inZoneB = complaintService.create(
 				request(ZONE_B_LAT, ZONE_B_LNG, "A report filed inside zone B for this test."),
-				TestJwts.newUser());
+				testPhoto(), TestJwts.newUser());
 
 		Page<ComplaintSummary> zoneAPage = complaintService.list(null, null, ZONE_A_KEY, pageable());
 		Page<ComplaintSummary> zoneBPage = complaintService.list(null, null, ZONE_B_KEY, pageable());
@@ -109,7 +109,7 @@ class ComplaintListFilterIntegrationTest extends AbstractIntegrationTest {
 	void wardIdWinsWhenBothWardAndZoneAreSupplied() {
 		ComplaintResponse inWardA = complaintService.create(
 				request(ZONE_A_LAT, ZONE_A_LNG, "Disambiguation test report for the ward-wins rule."),
-				TestJwts.newUser());
+				testPhoto(), TestJwts.newUser());
 
 		UUID wardAId = wards.findIdContaining(ZONE_A_LNG, ZONE_A_LAT)
 				.orElseThrow(() -> new IllegalStateException("Test fixture assumes this point resolves to a ward"));
