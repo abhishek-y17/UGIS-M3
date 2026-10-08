@@ -11,12 +11,15 @@ tracking.
 
 | What | URL |
 |---|---|
-| Web app (Vercel) | https://ugis-xi.vercel.app |
+| Web app (Vercel) | https://ugis-civic.vercel.app (alias) · https://ugis-xi.vercel.app |
 | Backend API (Render) | https://ugis-backend.onrender.com — health: https://ugis-backend.onrender.com/api/health |
 | ML service (Render) | https://ugis-ml.onrender.com — health: https://ugis-ml.onrender.com/health |
 
 Render free services sleep after about 15 minutes idle, so the first request
 can take 30-60 seconds.
+
+Deployment status and settings: [docs/STATUS.md](docs/STATUS.md). Step-by-step
+deployment: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 ## Structure
 
@@ -591,6 +594,11 @@ verify), the points ledger with overall / zone / ward standings, and
 Supabase Auth (email+password, Google) gating report submission and cleanup
 actions behind a real account, with a real `ROLE_ADMIN` check replacing the
 old shared admin key. Installable as a PWA.
+
+The app is **deployed** (Vercel frontend, Render backend and ML service, Supabase
+database and Auth); see [docs/STATUS.md](docs/STATUS.md). Photo reports can be
+drafted with **Fill with AI**, an AI-assisted classification step in the
+ml-service that the reporter can always edit.
 
 **Redis (0.1.4)** was never installed — nothing needs it, and the leaderboard
 was built on SQL deliberately (D-56).

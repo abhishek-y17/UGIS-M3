@@ -57,7 +57,7 @@ Three facts that follow from the code and decide which variable goes where:
 | `DB_PASSWORD` | yes | Your Supabase database password. |
 | `SUPABASE_URL` | yes | `https://<project-ref>.supabase.co`, no trailing slash. Used to check the token issuer. |
 | `SUPABASE_JWKS_URL` | yes | `https://<project-ref>.supabase.co/auth/v1/.well-known/jwks.json` |
-| `CORS_ALLOWED_ORIGINS` | recommended | `https://ugis-xi.vercel.app` — the exact Vercel origin, no trailing slash. Comma-separate several. If unset, a localhost/LAN default is used. |
+| `CORS_ALLOWED_ORIGINS` | recommended | `https://ugis-xi.vercel.app,https://ugis-civic.vercel.app` — the exact Vercel origins, no trailing slash, comma-separated. If unset, a localhost/LAN default is used. |
 | `SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE` | recommended | `5`. Not defined in this repo: it is Spring Boot's standard override for the connection-pool size. The default is 10, which is too close to the session pooler's 15-client limit. |
 | `PORT` | automatic | Render injects it; `application.properties` maps it to `server.port`. |
 
@@ -190,7 +190,8 @@ Do this once the Vercel domain is known (it is `https://ugis-xi.vercel.app`).
 
 1. **Authentication → URL Configuration**
    - **Site URL:** `https://ugis-xi.vercel.app`
-   - **Redirect URLs:** add `https://ugis-xi.vercel.app/**` and, for local
+   - **Redirect URLs:** add `https://ugis-xi.vercel.app/**`, the alias
+     `https://ugis-civic.vercel.app/**`, and, for local
      work, `http://localhost:3000/**`.
    Without this, login redirects and Google sign-in return to the wrong place.
 2. **Authentication → Providers → Email → Confirm email.** The "Continue as
@@ -216,7 +217,7 @@ Do these in this order. Tick them off.
 2. [ ] **ugis-backend** deployed (without CORS yet) → `/api/health` returns `UP` → URL `https://ugis-backend.onrender.com`.
 3. [ ] **Vercel `ugis`** deployed with `INTERNAL_API_URL`, `INTERNAL_ML_URL`, Supabase variables → URL `https://ugis-xi.vercel.app`.
 4. [ ] Vercel **Production Branch** is `main`; redeploy.
-5. [ ] Backend variable **`CORS_ALLOWED_ORIGINS`** = `https://ugis-xi.vercel.app` → save → Render redeploys the backend.
+5. [ ] Backend variable **`CORS_ALLOWED_ORIGINS`** = `https://ugis-xi.vercel.app,https://ugis-civic.vercel.app` → save → Render redeploys the backend.
 6. [ ] Supabase **Site URL** and **Redirect URLs** set to the Vercel domain.
 7. [ ] Supabase **Confirm email** OFF (if you want the demo button).
 8. [ ] Section 5 verification passes.
