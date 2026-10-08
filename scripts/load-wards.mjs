@@ -19,13 +19,15 @@
  *    MultiPolygon column constraint.
  *
  * Usage:  node scripts/load-wards.mjs [path-to-geojson]
- * Reads PGHOST/PGPORT/PGUSER/PGPASSWORD/PGDATABASE, or uses the docker-compose
- * defaults via `docker exec ugis-db psql`.
+ * Target database: see scripts/db.mjs — defaults to the local docker-compose
+ * container; set DB_URL/DB_USERNAME/DB_PASSWORD (backend/.env is auto-loaded)
+ * or DATABASE_URL to load a hosted database such as Supabase.
  */
-import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
+import { describeTarget, runPsql } from "./db.mjs";
 
 const SOURCE =
   process.argv[2] ?? join(import.meta.dirname, "..", "docs", "wards_bengaluru_gba.geojson");
@@ -198,12 +200,6 @@ COMMIT;
 const file = join(tmpdir(), "ugis-load-wards.sql");
 writeFileSync(file, sql, "utf8");
 console.log(`Prepared ${features.length} wards → ${file}`);
+console.log(`Loading → ${describeTarget()}`);
 
-// Piping through `docker exec -i` keeps this working with the compose setup
-// without needing psql installed on the host.
-const psql = execFileSync(
-  "docker",
-  ["exec", "-i", process.env.UGIS_DB_CONTAINER ?? "ugis-db", "psql", "-U", "ugis", "-d", "ugis", "-v", "ON_ERROR_STOP=1"],
-  { input: readFileSync(file), encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
-);
-console.log(psql);
+console.log(runPsql(readFileSync(file, "utf8")));
