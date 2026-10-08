@@ -20,6 +20,8 @@ tracking.
 
 Next.js · Spring Boot · PostgreSQL + PostGIS · Supabase Auth · Python/FastAPI · MapLibre
 
+Deploying (Render, Vercel, Supabase): see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+
 ## Prerequisites
 
 - **JDK 21** (Temurin recommended)
