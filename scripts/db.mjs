@@ -8,7 +8,7 @@
  *      (jdbc:postgresql://…); the jdbc: prefix is stripped and the credentials
  *      folded into the URL. This is what lets the same script run against the
  *      hosted database (Supabase) with the values already in backend/.env.
- *   3. Nothing set — the local docker-compose container (spotix-db, ugis/ugis).
+ *   3. Nothing set — the local docker-compose container (ugis-db, ugis/ugis).
  *
  * backend/.env is loaded automatically (without overriding real env vars), so
  * no secret ever has to appear on the command line.
@@ -28,7 +28,7 @@ const MAX_BUFFER = 64 * 1024 * 1024;
 
 loadDotEnv();
 
-const DB_CONTAINER = process.env.UGIS_DB_CONTAINER ?? "spotix-db";
+const DB_CONTAINER = process.env.UGIS_DB_CONTAINER ?? "ugis-db";
 const CONNECTION_URL = resolveConnectionUrl();
 const HAS_HOST_PSQL = CONNECTION_URL ? hostHasPsql() : false;
 

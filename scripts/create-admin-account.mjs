@@ -39,7 +39,7 @@ const SUPABASE_URL = process.env.SUPABASE_URL;
 const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL ?? "admin@ugis.local";
 const ADMIN_NAME = "Admin";
-const ADMIN_USERNAME = process.env.ADMIN_USERNAME ?? "spotix_admin";
+const ADMIN_USERNAME = process.env.ADMIN_USERNAME ?? "ugis_admin";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CREDENTIALS_FILE = join(HERE, "..", "backend", "admin-credentials.txt");

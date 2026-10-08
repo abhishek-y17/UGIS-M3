@@ -127,7 +127,7 @@ public class AccountService {
 			base = base.substring(0, UsernamePolicy.MAX_LENGTH);
 		}
 		if (!usernames.check(base).usable()) {
-			base = "spotix_user";
+			base = "ugis_user";
 		}
 
 		for (int i = 0; i < 100; i++) {

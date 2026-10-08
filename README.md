@@ -13,7 +13,7 @@ tracking.
 |---|---|
 | `backend/` | Spring Boot 3.5 REST API (Java 21, Maven) |
 | `frontend/` | Next.js 16 mobile-first PWA (TypeScript, Tailwind) |
-| `ml-service/` | FastAPI OpenAI vision classifier |
+| `ml-service/` | FastAPI service for AI-assisted photo classification (OpenAI API, configured via `OPENAI_*` variables) |
 | `docs/` | Notes and planning (local only, not tracked) |
 
 ## Stack
@@ -41,9 +41,9 @@ Launch it and wait for the engine to come up. Nothing else works until it has.
 docker compose up -d
 ```
 
-Starts `postgis/postgis:16-3.4` on `localhost:5433` (db/user/password all
-`ugis`). PostGIS is pre-enabled. Data persists in the `spotix-db-data` volume.
-Check it with `docker ps` — `spotix-db` should read `(healthy)`.
+Starts `postgis/postgis:16-3.4` on `localhost:5432` (db/user/password all
+`ugis`). PostGIS is pre-enabled. Data persists in the `ugis-db-data` volume.
+Check it with `docker ps` — `ugis-db` should read `(healthy)`.
 
 ### 2. Backend — http://localhost:8080
 

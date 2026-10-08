@@ -23,7 +23,7 @@ that's the one difference between the two apps' env handling in this repo.
 
 | Variable | Purpose | Source | Public or secret |
 |---|---|---|---|
-| `DB_URL` | JDBC URL for the Postgres/PostGIS database. | Your deployment's database host; defaults to the local `docker-compose.yml` container (`jdbc:postgresql://localhost:5433/ugis`). | Not secret by itself, but treat non-local values as sensitive (reveals infrastructure). |
+| `DB_URL` | JDBC URL for the Postgres/PostGIS database. | Your deployment's database host; defaults to the local `docker-compose.yml` container (`jdbc:postgresql://localhost:5432/ugis`). | Not secret by itself, but treat non-local values as sensitive (reveals infrastructure). |
 | `DB_USERNAME` | Database role Spring connects as. | Same as above; local default `ugis`. | Secret in any real deployment. |
 | `DB_PASSWORD` | Password for `DB_USERNAME`. | Same as above; local default `ugis` (a known, local-only placeholder — never reused for a real deployment). | **Secret.** |
 | `CORS_ALLOWED_ORIGINS` | Comma-separated origin patterns allowed to call the API directly (dev/LAN convenience — the frontend's own same-origin proxy means most deployments need this unset). | You choose it; default covers common local/LAN ranges. | Not secret. |
@@ -50,7 +50,7 @@ by a developer — never by `mvnw spring-boot:run` or `next dev`.
 |---|---|---|
 | `ADMIN_EMAIL` | `scripts/create-admin-account.mjs` | Overrides the default seed-admin email (`admin@ugis.local`). |
 | `DEMO_API` | `scripts/demo-data.mjs` | Overrides which backend the demo-data script targets (defaults to `http://localhost:8080`). |
-| `UGIS_DB_CONTAINER` | `scripts/load-wards.mjs` | Overrides the Docker container name the ward-boundary loader shells out to (defaults to `spotix-db`). |
+| `UGIS_DB_CONTAINER` | `scripts/load-wards.mjs` | Overrides the Docker container name the ward-boundary loader shells out to (defaults to `ugis-db`). |
 
 ---
 

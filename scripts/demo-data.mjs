@@ -10,7 +10,7 @@
  * scripts/.demo-ids.json, and --clear deletes only those recorded rows.
  *
  * Target database:
- *   - default: the local docker-compose container (spotix-db).
+ *   - default: the local docker-compose container (ugis-db).
  *   - DEMO_DATABASE_URL=postgresql://…  (or DATABASE_URL) to run against a
  *     hosted database, e.g. Supabase — append ?sslmode=require. Uses a host
  *     `psql` if present, otherwise the client inside the container.
@@ -236,7 +236,7 @@ function makeUsers() {
     id: randomUUID(),
     name,
     supabaseUid: randomUUID(),
-    email: `demo+${String(index + 1).padStart(2, "0")}@spotix.local`,
+    email: `demo+${String(index + 1).padStart(2, "0")}@ugis-m3.local`,
     username: demoUsername(name, index),
     role: "USER",
     createdAt: isoDaysAgo(90, 1),
