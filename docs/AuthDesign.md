@@ -64,7 +64,6 @@ Principle: **viewing is public, doing is authenticated.**
 
 - **Phone + OTP login** (needs SMS provider + budget).
 - Any linking of past reports to accounts — **moot in v1** since anonymous reporting no longer exists.
-- CV-based verification (separate ML phase).
 - Revisit self-resolution anti-farming (a user resolving their own report) once verified identity is fully in place — this becomes enforceable now that every user is authenticated.
 
 ## 9. Build order (suggested, for the implementation phase)

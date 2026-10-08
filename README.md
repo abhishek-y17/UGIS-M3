@@ -4,7 +4,8 @@ Citizen-led civic issue reporting + community cleanup + gamification (Bangalore 
 
 A citizen photographs a civic issue, submits it with a geotag, and gets a short
 tracking code to follow its status. Reports land in PostGIS so they can be
-mapped, clustered into hotspots, and routed to the right ward officer.
+mapped, clustered into hotspots, and grouped by ward/zone for prototype
+tracking.
 
 ## Structure
 
@@ -12,12 +13,12 @@ mapped, clustered into hotspots, and routed to the right ward officer.
 |---|---|
 | `backend/` | Spring Boot 3.5 REST API (Java 21, Maven) |
 | `frontend/` | Next.js 16 mobile-first PWA (TypeScript, Tailwind) |
-| `ml-service/` | FastAPI CV/ML microservice — not yet scaffolded |
+| `ml-service/` | FastAPI OpenAI vision classifier |
 | `docs/` | Notes and planning (local only, not tracked) |
 
 ## Stack
 
-Next.js · Spring Boot · PostgreSQL + PostGIS · Supabase Auth · Redis · Python/FastAPI · MapLibre · Cloudflare R2
+Next.js · Spring Boot · PostgreSQL + PostGIS · Supabase Auth · Python/FastAPI · MapLibre
 
 ## Prerequisites
 
@@ -40,9 +41,9 @@ Launch it and wait for the engine to come up. Nothing else works until it has.
 docker compose up -d
 ```
 
-Starts `postgis/postgis:16-3.4` on `localhost:5432` (db/user/password all
-`ugis`). PostGIS is pre-enabled. Data persists in the `ugis-db-data` volume.
-Check it with `docker ps` — `ugis-db` should read `(healthy)`.
+Starts `postgis/postgis:16-3.4` on `localhost:5433` (db/user/password all
+`ugis`). PostGIS is pre-enabled. Data persists in the `spotix-db-data` volume.
+Check it with `docker ps` — `spotix-db` should read `(healthy)`.
 
 ### 2. Backend — http://localhost:8080
 
@@ -212,7 +213,7 @@ Tracking IDs look like `BLR-CPMTG3`. The alphabet omits `I L O U 0 1` so a code
 read off a phone screen can't be mistyped.
 
 `issueType` is one of `POTHOLE`, `GARBAGE`, `SEWAGE`, `DRAINAGE`,
-`STREETLIGHT`, `OTHER`. `status` is `REPORTED`, `IN_PROGRESS`, or `RESOLVED`.
+`FOOTPATH`, `OTHER`. `status` is `REPORTED`, `IN_PROGRESS`, or `RESOLVED`.
 
 Errors return a consistent shape, with `fieldErrors` present on validation
 failures:
@@ -288,13 +289,12 @@ read a hue from anyway.
 | Garbage | muted green | bin |
 | Sewage | amber | droplet |
 | Drainage | blue | waves |
-| Street light | violet | lamp |
+| Footpath | violet | paving slabs |
 | Other | slate | marker |
 
 The palette lives in one place, `frontend/src/lib/issueStyle.ts`, shared by the
 map layers and the legend so a legend entry cannot disagree with the pin it
-describes. When the CV service (Phase 3) starts predicting a class, its output
-maps straight onto these keys.
+describes. The OpenAI classifier maps its output straight onto these keys.
 
 Status moved to the pin's stroke when type took over the fill — green for
 resolved, blue for in progress, white for reported.
@@ -371,15 +371,13 @@ deliberately no `maxBounds`: the framing is a starting point, not a fence.
 Every new report is tagged with the ward containing it via `ST_Contains`. A
 point outside every ward is recorded as `ward_match = 'OUTSIDE'` with a null
 ward rather than rejected — the GBA area has edges, and a report just beyond one
-is still a report. Officer contact columns exist but are empty, and nothing
-auto-routes to a named officer.
+is still a report.
 
 ## Community cleanup
 
 A citizen locks a complaint (`ACCEPTED`), uploads proof once it's cleaned
-(`PROOF_SUBMITTED`), and an admin manually verifies or rejects it — there is no
-CV yet, so a human looks at the photo, and that's stated plainly rather than
-simulated. Verify moves the complaint to `RESOLVED` and awards points in the
+(`PROOF_SUBMITTED`), and an admin manually verifies or rejects it. Verify
+moves the complaint to `RESOLVED` and awards points in the
 same transaction; reject reopens it to `REPORTED` so someone else can accept
 it.
 
@@ -426,7 +424,6 @@ record of points given and then taken back is itself the audit trail.
 | Action | Points | State |
 |---|---|---|
 | `REPORT_SUBMITTED` | +10 | **live** |
-| `REPORT_CONFIRMED_GENUINE` | +5 | designed, dormant — needs CV (Phase 3) |
 | `ISSUE_RESOLVED` | +30 | **live** — only on admin cleanup verification (Phase 5) |
 | `OWN_REPORT_RESOLVED` | +5 | **live** — same trigger as `ISSUE_RESOLVED` |
 | `CLEANUP_ACCEPTED` | 0 | designed, dormant, deliberately — see below |
@@ -439,7 +436,7 @@ ledger row written somewhere else.
 
 **`ISSUE_RESOLVED` only ever pays a verified account, never a typed name.**
 Group cleanups record participant names and count for display and
-certificates, but in v1 only the locked cleanup owner earns points — splitting
+coordination, but in v1 only the locked cleanup owner earns points — splitting
 the award across free-text names would let one verified device clean an issue
 once and add unlimited invented names to multiply it. A formal in-app "join,"
 where other users join a cleanup as verified accounts before it resolves and
@@ -454,14 +451,6 @@ score in a zone counts only the points earned from reports filed there, so
 someone can top their ward and sit mid-table overall. Attribution runs ledger
 row → complaint → ward → zone, keyed on `(corporation_id, zone)` — never the
 bare zone code, which repeats across all five corporations.
-
-One consequence still worth stating plainly:
-
-- **Awarding is not yet gated on the report being genuine**, because the CV
-  service that would establish that is Phase 3. A fabricated report earns the
-  same +10 as a real one. This is a known, temporary integrity gap — it closes
-  by gating `REPORT_CONFIRMED_GENUINE` and issuing negative corrections against
-  rejected submissions, both of which the ledger already supports.
 
 ## Database notes
 
@@ -605,14 +594,12 @@ extent in metres, and is the same whatever the map is doing — drawn as an ambe
 ring around the cluster it describes, so a cluster with no ring is just pins
 that happen to be near each other.
 
-Not built yet: officer contacts (the columns are there, deliberately empty),
-service worker / offline caching, persisting the geocoded street name onto the
-report, the CV service, phone/OTP login (v2 — needs a paid SMS provider), and
-a formal in-app "join" so a whole cleanup group can earn points rather than
-just the locked owner (v2 — see Community cleanup above).
+Not built yet: service worker / offline caching, phone/OTP login (v2 — needs
+a paid SMS provider), and a formal in-app "join" so a whole cleanup group can
+earn points rather than just the locked owner (v2 — see Community cleanup
+above).
 
 The database ships **empty** — there is no seed data, by design. The first
 report you submit is the first row. Reporting is authenticated now (Phase 7),
 so the leaderboard is genuinely empty until someone logs in and files one —
 not until a phone number happens to be supplied, the way it worked before.
-
