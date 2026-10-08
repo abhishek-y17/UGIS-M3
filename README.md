@@ -1,4 +1,4 @@
-# UGIS-M3
+# UGIS
 
 Citizen-led civic issue reporting + community cleanup + gamification (Bangalore / GBA).
 
@@ -6,6 +6,17 @@ A citizen photographs a civic issue, submits it with a geotag, and gets a short
 tracking code to follow its status. Reports land in PostGIS so they can be
 mapped, clustered into hotspots, and grouped by ward/zone for prototype
 tracking.
+
+## Live links
+
+| What | URL |
+|---|---|
+| Web app (Vercel) | https://ugis-xi.vercel.app |
+| Backend API (Render) | https://ugis-backend.onrender.com — health: https://ugis-backend.onrender.com/api/health |
+| ML service (Render) | https://ugis-ml.onrender.com — health: https://ugis-ml.onrender.com/health |
+
+Render free services sleep after about 15 minutes idle, so the first request
+can take 30-60 seconds.
 
 ## Structure
 

@@ -1,4 +1,4 @@
-# UGIS-M³ — Authentication & Identity Design (Phase 7, v1)
+# UGIS — Authentication & Identity Design (Phase 7, v1)
 
 **Status:** Design spec — approved decisions, ready to build. Log as decisions D-71+ in PROCESS.md.
 **Service:** Supabase Auth (chosen to consolidate with the planned Supabase Postgres — auth users and app data live in one database, linked by foreign key).

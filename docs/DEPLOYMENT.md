@@ -1,13 +1,13 @@
-# UGIS-M3 — Deployment guide
+# UGIS — Deployment guide
 
-UGIS-M3 - final year project. Three things get deployed, plus the existing
+UGIS - final year project. Three things get deployed, plus the existing
 Supabase project:
 
 | Piece | Where | What it is |
 |---|---|---|
 | `ugis-ml` | Render (native Python) | FastAPI service, AI-assisted photo classification (`/classify`) |
 | `ugis-backend` | Render (Docker) | Spring Boot API (`/api/...`) |
-| `ugis-m3` | Vercel | Next.js frontend |
+| `ugis` | Vercel | Next.js frontend |
 | Supabase `gfakqqhhxdatxzuwauhh` | Supabase | Postgres + PostGIS database and Auth (already set up) |
 
 Everything below was written from the code in this repository. Nothing in this
@@ -57,7 +57,7 @@ Three facts that follow from the code and decide which variable goes where:
 | `DB_PASSWORD` | yes | Your Supabase database password. |
 | `SUPABASE_URL` | yes | `https://<project-ref>.supabase.co`, no trailing slash. Used to check the token issuer. |
 | `SUPABASE_JWKS_URL` | yes | `https://<project-ref>.supabase.co/auth/v1/.well-known/jwks.json` |
-| `CORS_ALLOWED_ORIGINS` | recommended | Exact Vercel origin, no trailing slash. Comma-separate several. If unset, a localhost/LAN default is used. |
+| `CORS_ALLOWED_ORIGINS` | recommended | `https://ugis-xi.vercel.app` — the exact Vercel origin, no trailing slash. Comma-separate several. If unset, a localhost/LAN default is used. |
 | `SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE` | recommended | `5`. Not defined in this repo: it is Spring Boot's standard override for the connection-pool size. The default is 10, which is too close to the session pooler's 15-client limit. |
 | `PORT` | automatic | Render injects it; `application.properties` maps it to `server.port`. |
 
@@ -70,8 +70,8 @@ Supabase security and the running service does not need it.
 
 | Variable | Required | Notes |
 |---|---|---|
-| `INTERNAL_API_URL` | yes | The `ugis-backend` Render URL, no trailing slash. Build-time. |
-| `INTERNAL_ML_URL` | yes | The `ugis-ml` Render URL, no trailing slash. Build-time. |
+| `INTERNAL_API_URL` | yes | `https://ugis-backend.onrender.com` — the `ugis-backend` Render URL, no trailing slash. Build-time. |
+| `INTERNAL_ML_URL` | yes | `https://ugis-ml.onrender.com` — the `ugis-ml` Render URL, no trailing slash. Build-time. |
 | `NEXT_PUBLIC_SUPABASE_URL` | yes | Same value as the backend `SUPABASE_URL`. |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | yes | The `anon` / publishable key. Safe in the browser. |
 | `NEXT_PUBLIC_API_BASE_URL` | no | **Leave unset.** Setting it makes the browser call the backend directly and bypass the proxy. |
@@ -80,7 +80,7 @@ Supabase security and the running service does not need it.
 
 ## 1. Before you start
 
-- Code is on GitHub: `abhishek-y17/UGIS-M3`, branch `spotix-merge-v2`.
+- Code is on GitHub: `abhishek-y17/UGIS-M3`, branch `main`.
 - Have these open in other tabs: your Supabase project (`gfakqqhhxdatxzuwauhh`),
   your OpenAI API keys page, Render, Vercel.
 - Known limitation: the backend stores report photos on its **local disk**
@@ -98,7 +98,7 @@ Supabase security and the running service does not need it.
 1. Render dashboard → **New +** → **Web Service** → connect the GitHub repo
    `abhishek-y17/UGIS-M3`.
 2. **Name:** `ugis-ml`
-3. **Branch:** `spotix-merge-v2`
+3. **Branch:** `main`
 4. **Language / Runtime:** Python 3 (native, not Docker).
 5. **Root Directory:** `ml-service`
 6. **Build Command:** `pip install -r requirements.txt`
@@ -111,15 +111,14 @@ Supabase security and the running service does not need it.
     - `PYTHON_VERSION` — `3.12.8`
     - `OPENAI_MODEL` — optional; leave out to use `gpt-5.4-nano`.
 11. **Create Web Service.** Wait for "Live".
-12. Copy the service URL (shape: `https://ugis-ml-xxxx.onrender.com`). You need
-    it in 2c. Call it `<ugis-ml-url>`.
-13. Open `<ugis-ml-url>/health`. Healthy: `{"status":"ok","model":"gpt-5.4-nano"}`.
+12. The service URL is `https://ugis-ml.onrender.com`. You need it in 2c.
+13. Open `https://ugis-ml.onrender.com/health`. Healthy: `{"status":"ok","model":"gpt-5.4-nano"}`.
 
 ### 2b. Render service `ugis-backend`
 
 1. Render → **New +** → **Web Service** → same repo.
 2. **Name:** `ugis-backend`
-3. **Branch:** `spotix-merge-v2`
+3. **Branch:** `main`
 4. **Language / Runtime:** Docker.
 5. **Root Directory:** `backend`
 6. **Dockerfile Path:** `./Dockerfile`  (the file is `backend/Dockerfile`).
@@ -145,7 +144,7 @@ Supabase security and the running service does not need it.
       `https://gfakqqhhxdatxzuwauhh.supabase.co/auth/v1/.well-known/jwks.json`
     - `SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE` — `5`
     - `CORS_ALLOWED_ORIGINS` — leave for step 4; it needs the Vercel URL that
-      does not exist yet. Then it is `https://<ugis-vercel-domain>`, no
+      does not exist yet. Then it is `https://ugis-xi.vercel.app`, no
       trailing slash.
     - Do **not** add `SUPABASE_SERVICE_ROLE_KEY` or any ML URL here.
 10. **Create Web Service.** The first build takes several minutes (Maven).
@@ -154,36 +153,31 @@ Supabase security and the running service does not need it.
     `Successfully validated 12 migrations` and
     `Schema "public" is up to date. No migration necessary.` Nothing is changed
     in the database.
-12. Copy the URL (`https://ugis-backend-xxxx.onrender.com`). Call it
-    `<ugis-backend-url>`.
-13. Open `<ugis-backend-url>/api/health`. Healthy:
+12. The service URL is `https://ugis-backend.onrender.com`.
+13. Open `https://ugis-backend.onrender.com/api/health`. Healthy:
     `{"status":"UP","service":"ugis-backend","timestamp":"..."}`.
 
-### 2c. Vercel project `ugis-m3`
+### 2c. Vercel project `ugis`
 
 1. Vercel dashboard → **Add New… → Project** → **Import** the GitHub repo
    `abhishek-y17/UGIS-M3`.
-2. **Project Name:** `ugis-m3`
+2. **Project Name:** `ugis`
 3. **Framework Preset:** Next.js
 4. **Root Directory:** `frontend` (click Edit, choose the `frontend` folder).
 5. Leave Build Command, Output Directory and Install Command on their defaults.
    (`npm run build` first runs `prebuild`, which copies the map worker and the
    image library into `public/`; no extra setup.)
 6. **Environment Variables** — add each for **Production** and **Preview**:
-    - `INTERNAL_API_URL` — `<ugis-backend-url>` (from 2b)
-    - `INTERNAL_ML_URL` — `<ugis-ml-url>` (from 2a)
+    - `INTERNAL_API_URL` — `https://ugis-backend.onrender.com` (from 2b)
+    - `INTERNAL_ML_URL` — `https://ugis-ml.onrender.com` (from 2a)
     - `NEXT_PUBLIC_SUPABASE_URL` — `https://gfakqqhhxdatxzuwauhh.supabase.co`
     - `NEXT_PUBLIC_SUPABASE_ANON_KEY` — Supabase → **Project Settings → API**
       → the `anon` / publishable key. Not the `service_role` key.
     - Do **not** set `NEXT_PUBLIC_API_BASE_URL`.
-7. **Deploy.** Copy the production domain, shape `https://ugis-m3.vercel.app`.
-   Call it `<ugis-vercel-domain>`.
-8. **Production Branch.** The code is on `spotix-merge-v2`, not on `main`, so
-   tell Vercel to treat that branch as production until you merge:
-   **Settings → Git → Production Branch** → `spotix-merge-v2` → Save. (In newer
-   dashboards this is **Settings → Environments → Production → Branch
-   Tracking**.) Then redeploy so the deployment is a Production one.
-   **After you merge into `main`, switch this setting back to `main`.**
+7. **Deploy.** The production domain is `https://ugis-xi.vercel.app`.
+8. **Production Branch.** Settings → Git → Production Branch must be `main`
+   (in newer dashboards: Settings → Environments → Production → Branch
+   Tracking). Every push to `main` then redeploys the site.
 9. Vercel Hobby note: a Hobby deployment is blocked if the commit's author is
    not a GitHub account connected to your Vercel account. The commits on this
    branch are authored by `abhishek-y17`, and that GitHub account is already
@@ -192,16 +186,16 @@ Supabase security and the running service does not need it.
 
 ### 2d. Supabase (project `gfakqqhhxdatxzuwauhh`)
 
-Do this after you know `<ugis-vercel-domain>`.
+Do this once the Vercel domain is known (it is `https://ugis-xi.vercel.app`).
 
 1. **Authentication → URL Configuration**
-   - **Site URL:** `https://<ugis-vercel-domain>`
-   - **Redirect URLs:** add `https://<ugis-vercel-domain>/**` and, for local
+   - **Site URL:** `https://ugis-xi.vercel.app`
+   - **Redirect URLs:** add `https://ugis-xi.vercel.app/**` and, for local
      work, `http://localhost:3000/**`.
    Without this, login redirects and Google sign-in return to the wrong place.
 2. **Authentication → Providers → Email → Confirm email.** The "Continue as
    demo citizen" button creates a throwaway account with a made-up address
-   (`demo_<random>@ugis-m3.app`) and signs it in at once. If **Confirm email is
+   (`demo_<random>@ugis.app`) and signs it in at once. If **Confirm email is
    ON**, that sign-in fails with "Email not confirmed" and the button shows an
    error. Turn it **OFF** if you want the demo button to work. Real
    email-and-password signups are affected the same way.
@@ -218,15 +212,15 @@ Do this after you know `<ugis-vercel-domain>`.
 
 Do these in this order. Tick them off.
 
-1. [ ] **ugis-ml** deployed → `/health` returns `status: ok` → note `<ugis-ml-url>`.
-2. [ ] **ugis-backend** deployed (without CORS yet) → `/api/health` returns `UP` → note `<ugis-backend-url>`.
-3. [ ] **Vercel `ugis-m3`** deployed with `INTERNAL_API_URL`, `INTERNAL_ML_URL`, Supabase variables → note `<ugis-vercel-domain>`.
-4. [ ] Vercel **Production Branch** set to `spotix-merge-v2`; redeploy.
-5. [ ] Backend variable **`CORS_ALLOWED_ORIGINS`** = `https://<ugis-vercel-domain>` → save → Render redeploys the backend.
+1. [ ] **ugis-ml** deployed → `/health` returns `status: ok` → URL `https://ugis-ml.onrender.com`.
+2. [ ] **ugis-backend** deployed (without CORS yet) → `/api/health` returns `UP` → URL `https://ugis-backend.onrender.com`.
+3. [ ] **Vercel `ugis`** deployed with `INTERNAL_API_URL`, `INTERNAL_ML_URL`, Supabase variables → URL `https://ugis-xi.vercel.app`.
+4. [ ] Vercel **Production Branch** is `main`; redeploy.
+5. [ ] Backend variable **`CORS_ALLOWED_ORIGINS`** = `https://ugis-xi.vercel.app` → save → Render redeploys the backend.
 6. [ ] Supabase **Site URL** and **Redirect URLs** set to the Vercel domain.
 7. [ ] Supabase **Confirm email** OFF (if you want the demo button).
 8. [ ] Section 5 verification passes.
-9. [ ] After merging into `main`: Vercel Production Branch → `main`; Render services → Branch → `main`.
+9. [ ] Render services → Branch is `main`.
 
 ## 4. Sleeping services
 
@@ -234,18 +228,17 @@ Render free services sleep after about 15 minutes idle; the first request after 
 
 ## 5. How to verify
 
-Replace the placeholders with your real URLs.
 
 | Open | Healthy response |
 |---|---|
-| `<ugis-ml-url>/health` | `{"status":"ok","model":"gpt-5.4-nano"}` (or your `OPENAI_MODEL`) |
-| `<ugis-backend-url>/api/health` | `{"status":"UP","service":"ugis-backend","timestamp":"…"}` |
-| `<ugis-backend-url>/api/complaints/stats` | JSON with `total`, `reported`, `inProgress`, `resolved` (300 total on the current data) |
-| `https://<ugis-vercel-domain>/api/health` | The same `UP` JSON as the backend. This proves the Vercel → backend proxy works. |
-| `https://<ugis-vercel-domain>/ml/health` | The same `status: ok` JSON as the ml-service. This proves the Vercel → ml proxy works. |
-| `https://<ugis-vercel-domain>/` | Home page titled "UGIS-M3 — Report civic issues in Bengaluru" |
-| `https://<ugis-vercel-domain>/map` | Map with report pins and a non-zero report count |
-| `https://<ugis-vercel-domain>/login` | Log in form with email, Google and phone buttons |
+| `https://ugis-ml.onrender.com/health` | `{"status":"ok","model":"gpt-5.4-nano"}` (or your `OPENAI_MODEL`) |
+| `https://ugis-backend.onrender.com/api/health` | `{"status":"UP","service":"ugis-backend","timestamp":"…"}` |
+| `https://ugis-backend.onrender.com/api/complaints/stats` | JSON with `total`, `reported`, `inProgress`, `resolved` (300 total on the current data) |
+| `https://ugis-xi.vercel.app/api/health` | The same `UP` JSON as the backend. This proves the Vercel → backend proxy works. |
+| `https://ugis-xi.vercel.app/ml/health` | The same `status: ok` JSON as the ml-service. This proves the Vercel → ml proxy works. |
+| `https://ugis-xi.vercel.app/` | Home page titled "UGIS — Report civic issues in Bengaluru" |
+| `https://ugis-xi.vercel.app/map` | Map with report pins and a non-zero report count |
+| `https://ugis-xi.vercel.app/login` | Log in form with email, Google and phone buttons |
 
 Then, logged in: **Report** → add a photo → **Fill with AI** fills the form.
 
@@ -258,7 +251,7 @@ again after a minute.
   directly instead of through Vercel. Check that `NEXT_PUBLIC_API_BASE_URL` is
   **not** set on Vercel (then redeploy). If you do call the backend directly,
   `CORS_ALLOWED_ORIGINS` must contain the exact origin
-  (`https://<ugis-vercel-domain>`, no trailing slash, scheme included) and the
+  (`https://ugis-xi.vercel.app`, no trailing slash, scheme included) and the
   backend must have redeployed since you changed it.
 - **`401` on login-only actions (report, cleanup, profile).** Either you are
   not logged in, or the backend cannot verify the token. Check on Render that
