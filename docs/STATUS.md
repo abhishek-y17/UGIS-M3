@@ -50,7 +50,9 @@ never in the repository. The full table with notes is in
 - **Vercel:** `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`,
   `INTERNAL_API_URL`, `INTERNAL_ML_URL`
 - **Supabase:** Authentication → URL Configuration lists the Vercel domains as
-  Site URL and Redirect URLs. "Confirm email" is off so the demo login works.
+  Site URL (`https://ugis-civic.vercel.app`) and Redirect URLs (both
+  `https://ugis-civic.vercel.app/**` and `https://ugis-xi.vercel.app/**`).
+  "Confirm email" is off so the demo login works.
 
 ## Verified live (2026-10-08, in a browser)
 

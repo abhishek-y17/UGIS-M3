@@ -18,6 +18,9 @@ tracking.
 Render free services sleep after about 15 minutes idle, so the first request
 can take 30-60 seconds.
 
+Supabase Auth: Site URL is `https://ugis-civic.vercel.app`; Redirect URLs contain
+`https://ugis-civic.vercel.app/**` and `https://ugis-xi.vercel.app/**`.
+
 Deployment status and settings: [docs/STATUS.md](docs/STATUS.md). Step-by-step
 deployment: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 

@@ -186,13 +186,14 @@ Supabase security and the running service does not need it.
 
 ### 2d. Supabase (project `gfakqqhhxdatxzuwauhh`)
 
-Do this once the Vercel domain is known (it is `https://ugis-xi.vercel.app`).
+Do this once the Vercel domains are known (`https://ugis-civic.vercel.app` is the
+main address; `https://ugis-xi.vercel.app` is the original domain).
 
 1. **Authentication → URL Configuration**
-   - **Site URL:** `https://ugis-xi.vercel.app`
-   - **Redirect URLs:** add `https://ugis-xi.vercel.app/**`, the alias
-     `https://ugis-civic.vercel.app/**`, and, for local
-     work, `http://localhost:3000/**`.
+   - **Site URL:** `https://ugis-civic.vercel.app`
+   - **Redirect URLs:** `https://ugis-civic.vercel.app/**` and
+     `https://ugis-xi.vercel.app/**`, and, for local work,
+     `http://localhost:3000/**`.
    Without this, login redirects and Google sign-in return to the wrong place.
 2. **Authentication → Providers → Email → Confirm email.** The "Continue as
    demo citizen" button creates a throwaway account with a made-up address
@@ -218,7 +219,7 @@ Do these in this order. Tick them off.
 3. [ ] **Vercel `ugis`** deployed with `INTERNAL_API_URL`, `INTERNAL_ML_URL`, Supabase variables → URL `https://ugis-xi.vercel.app`.
 4. [ ] Vercel **Production Branch** is `main`; redeploy.
 5. [ ] Backend variable **`CORS_ALLOWED_ORIGINS`** = `https://ugis-xi.vercel.app,https://ugis-civic.vercel.app` → save → Render redeploys the backend.
-6. [ ] Supabase **Site URL** and **Redirect URLs** set to the Vercel domain.
+6. [ ] Supabase **Site URL** is `https://ugis-civic.vercel.app`; **Redirect URLs** contain `https://ugis-civic.vercel.app/**` and `https://ugis-xi.vercel.app/**`.
 7. [ ] Supabase **Confirm email** OFF (if you want the demo button).
 8. [ ] Section 5 verification passes.
 9. [ ] Render services → Branch is `main`.
