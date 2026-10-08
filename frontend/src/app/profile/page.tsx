@@ -4,11 +4,13 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { BackButton } from "@/components/BackButton";
+import { DemoLoginButton } from "@/components/auth/DemoLoginButton";
 import { InboxIcon, LockIcon, LogOutIcon, SearchIcon, ShieldIcon, UserIcon } from "@/components/icons";
 import { MyActivity } from "@/components/MyActivity";
 import { useAuth } from "@/lib/auth";
+import { authHref } from "@/lib/authRedirect";
 import { supabase } from "@/lib/supabase";
-import { Button, ButtonLink, Card, Skeleton } from "@/components/ui";
+import { Button, ButtonLink, Card, Skeleton } from "@/components/ui-styles";
 
 /**
  * The signed-in citizen's own account (Phase 7 — replaces the pre-auth
@@ -24,7 +26,7 @@ import { Button, ButtonLink, Card, Skeleton } from "@/components/ui";
  * fold would push its own top edge off-screen.
  */
 export default function ProfilePage() {
-  const { user, profile, loading } = useAuth();
+  const { user, profile, error, loading } = useAuth();
 
   if (loading) {
     return (
@@ -51,18 +53,34 @@ export default function ProfilePage() {
   return (
     <div className="container-page max-w-xl py-6 sm:py-10 lg:py-14">
       <BackButton fallback="/" />
-      <SignedIn name={profile?.name} email={profile?.email} role={profile?.role} />
-      <MyActivity />
+      {error && <ProfileError message="Couldn't load your profile. Check your connection and try again." />}
+      <SignedIn
+        name={profile?.name}
+        username={profile?.username}
+        email={profile?.email}
+        role={profile?.role}
+      />
+      {!error && <MyActivity />}
     </div>
+  );
+}
+
+function ProfileError({ message }: { message: string }) {
+  return (
+    <Card className="mt-4 border-danger/30 bg-danger-soft p-4 text-sm text-danger">
+      {message}
+    </Card>
   );
 }
 
 function SignedIn({
   name,
+  username,
   email,
   role,
 }: {
   name?: string;
+  username?: string;
   email?: string;
   role?: "USER" | "ADMIN";
 }) {
@@ -76,9 +94,9 @@ function SignedIn({
   }
 
   return (
-    <Card className="animate-rise mt-4 p-6 text-center sm:p-8">
+    <Card className="animate-rise mt-4 p-6 sm:p-8">
       <div
-        className="mx-auto flex size-14 items-center justify-center rounded-full bg-primary-soft text-primary"
+        className="flex size-14 items-center justify-center rounded-full bg-primary-soft text-primary"
         aria-hidden
       >
         <UserIcon className="size-7" />
@@ -87,6 +105,7 @@ function SignedIn({
       <h1 className="mt-4 text-2xl font-semibold tracking-tight sm:text-3xl">
         {name ?? "Your account"}
       </h1>
+      {username && <p className="mt-1 font-mono text-sm font-medium text-primary">@{username}</p>}
       {email && <p className="mt-1 text-sm text-muted">{email}</p>}
 
       {role === "ADMIN" && (
@@ -96,12 +115,12 @@ function SignedIn({
         </p>
       )}
 
-      <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:justify-center">
-        <ButtonLink href="/report">
+      <div className="mt-6 flex flex-col gap-3 sm:flex-row">
+        <ButtonLink href="/report" className="w-full whitespace-nowrap px-4 sm:flex-1">
           <InboxIcon className="size-5" />
           Report an issue
         </ButtonLink>
-        <ButtonLink href="/track" variant="secondary">
+        <ButtonLink href="/track" variant="secondary" className="w-full whitespace-nowrap px-4 sm:flex-1">
           <SearchIcon className="size-5" />
           Track a report
         </ButtonLink>
@@ -146,14 +165,24 @@ function SignedOut() {
         Log in to submit a report, accept a cleanup, and see your points on the leaderboard.
       </p>
 
-      <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:justify-center">
-        <ButtonLink href="/login?next=/profile">Log in</ButtonLink>
-        <ButtonLink href="/signup?next=/profile" variant="secondary">
+      <div className="mt-6 flex flex-wrap justify-center gap-3">
+        <ButtonLink href={authHref("/login", "/profile")}>Log in</ButtonLink>
+        <ButtonLink href={authHref("/signup", "/profile")} variant="secondary">
           Sign up
         </ButtonLink>
       </div>
 
-      <p className="mt-6 text-sm text-muted">
+      <div className="my-5 flex items-center gap-3" aria-hidden>
+        <span className="h-px flex-1 bg-border" />
+        <span className="text-xs text-muted">or</span>
+        <span className="h-px flex-1 bg-border" />
+      </div>
+
+      <div className="mx-auto max-w-xs">
+        <DemoLoginButton next="/profile" />
+      </div>
+
+      <p className="mx-auto mt-6 max-w-sm text-sm leading-relaxed text-muted">
         Browsing the map, hotspots, and leaderboard never requires an account.
       </p>
     </Card>

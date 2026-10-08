@@ -2,6 +2,7 @@
 
 import "maplibre-gl/dist/maplibre-gl.css";
 
+import { useRouter } from "next/navigation";
 // Type-only import: erased at compile time, so it gives full typing without
 // pulling MapLibre (which touches `window` at module scope) into the server
 // bundle. The runtime import happens dynamically inside the effect.
@@ -9,14 +10,16 @@ import type {
   GeoJSONSource,
   Map as MapLibreMap,
   MapLayerMouseEvent,
+  StyleSpecification,
 } from "maplibre-gl";
 import { useCallback, useEffect, useRef } from "react";
 
-import { ISSUE_LABELS, STATUS_LABELS } from "@/lib/format";
 import { ALL_ISSUE_TYPES, ISSUE_STYLES, issueIconSvg } from "@/lib/issueStyle";
 import {
   BANGALORE,
   BASEMAPS,
+  INDIA_MAX_BOUNDS,
+  INDIA_MIN_ZOOM,
   LAYERS,
   SOURCE_ID,
   WARD_FETCH_ZOOM,
@@ -26,8 +29,14 @@ import {
   type BoundaryCollection,
   type Bounds,
   type FeatureCollection,
+  type MapCamera,
   type MapFeatureProperties,
 } from "@/lib/map";
+
+type InitialFocus = {
+  center: [number, number];
+  zoom: number;
+};
 
 /**
  * The map. Deliberately imperative: MapLibre owns its canvas and its render
@@ -39,7 +48,10 @@ export function MapView({
   zones,
   wards,
   initialBounds,
+  initialCamera,
   onNeedWards,
+  onViewportChange,
+  onCameraChange,
   theme,
   selectedId,
   onSelect,
@@ -49,12 +61,22 @@ export function MapView({
   wards: BoundaryCollection;
   /** Extent of the ward set; the map frames itself on it once, on arrival. */
   initialBounds: Bounds | null;
+  /**
+   * An exact camera to open on, restored from a previous visit. Takes the place
+   * of `initialBounds` framing when present, so the view never re-fits.
+   */
+  initialCamera: MapCamera | null;
   /** Called the first time the map zooms in far enough to need ward outlines. */
   onNeedWards: () => void;
+  /** Called after the map settles so report data can be fetched for the visible box only. */
+  onViewportChange: (bounds: Bounds) => void;
+  /** Called after the map settles with the exact camera, for cross-navigation restore. */
+  onCameraChange: (camera: MapCamera) => void;
   theme: "light" | "dark";
   selectedId: string | null;
   onSelect: (trackingId: string | null) => void;
 }) {
+  const router = useRouter();
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
 
@@ -65,10 +87,16 @@ export function MapView({
   const wardsRef = useRef(wards);
   const themeRef = useRef(theme);
   const onNeedWardsRef = useRef(onNeedWards);
+  const onViewportChangeRef = useRef(onViewportChange);
+  const onCameraChangeRef = useRef(onCameraChange);
+  // Read once at map creation; never re-applied, so it lives outside the sync effect.
+  const initialCameraRef = useRef(initialCamera);
   const selectedIdRef = useRef(selectedId);
   const onSelectRef = useRef(onSelect);
+  const routerRef = useRef(router);
 
   const initialBoundsRef = useRef(initialBounds);
+  const fallbackStyleRef = useRef(false);
 
   // Framing is a one-time action, not a synced value: re-applying it would
   // yank the map back every time the extent request resolved.
@@ -88,9 +116,8 @@ export function MapView({
    * effect meant the map opened un-framed whenever the network won that race,
    * which is most of the time on a warm cache.
    *
-   * Deliberately no `maxBounds`. The framing is a starting point, not a fence:
-   * a report near the city edge is easier to place with its surroundings
-   * visible.
+   * The map itself is fenced to India, while the opening frame still follows
+   * the Bengaluru ward extent.
    */
   const frameToWards = useCallback((bounds: Bounds | null) => {
     const map = mapRef.current;
@@ -111,12 +138,18 @@ export function MapView({
     initialBoundsRef.current = initialBounds;
     themeRef.current = theme;
     onNeedWardsRef.current = onNeedWards;
+    onViewportChangeRef.current = onViewportChange;
+    onCameraChangeRef.current = onCameraChange;
     selectedIdRef.current = selectedId;
     onSelectRef.current = onSelect;
+    routerRef.current = router;
   });
 
   useEffect(() => {
     let cancelled = false;
+    // Effect-scoped so the cleanup can clear it: the map is created inside the
+    // async IIFE below, but a pending debounce has to be cancelled from here.
+    let viewportTimer: ReturnType<typeof setTimeout> | undefined;
 
     (async () => {
       const maplibre = await import("maplibre-gl");
@@ -138,17 +171,36 @@ export function MapView({
       // only when capturing images of the map.
       const snapshotMode =
         new URLSearchParams(window.location.search).get("snapshot") === "1";
+      const initialFocus = readInitialFocus();
+      // A deep link (?lat/lng) wins; otherwise restore the camera from a
+      // previous visit. Either one bypasses the one-time ward-extent framing.
+      const restoreCamera = initialFocus ? null : initialCameraRef.current;
+      if (initialFocus || restoreCamera) framedRef.current = true;
 
       const map = new maplibre.Map({
         container: containerRef.current,
-        style: BASEMAPS[theme],
-        center: BANGALORE.center,
-        zoom: BANGALORE.zoom,
+        style: mapStyle(theme, fallbackStyleRef.current),
+        center: initialFocus?.center ?? restoreCamera?.center ?? BANGALORE.center,
+        zoom: initialFocus?.zoom ?? restoreCamera?.zoom ?? BANGALORE.zoom,
+        bearing: restoreCamera?.bearing ?? 0,
+        pitch: restoreCamera?.pitch ?? 0,
+        maxBounds: INDIA_MAX_BOUNDS,
+        minZoom: INDIA_MIN_ZOOM,
         attributionControl: { compact: true },
         // v6 moved WebGL context options under canvasContextAttributes.
         canvasContextAttributes: { preserveDrawingBuffer: snapshotMode },
       });
       mapRef.current = map;
+
+      map.on("error", (event) => {
+        const message = String(event.error?.message ?? event.error ?? "");
+        if (!message.includes("basemaps.cartocdn.com") || fallbackStyleRef.current) {
+          return;
+        }
+
+        fallbackStyleRef.current = true;
+        map.setStyle(mapStyle(themeRef.current, true));
+      });
 
       if (process.env.NODE_ENV !== "production") {
         // Lets end-to-end tests assert on real map state (tiles loaded,
@@ -171,13 +223,6 @@ export function MapView({
         }),
         "bottom-right",
       );
-
-      const popup = new maplibre.Popup({
-        closeButton: true,
-        closeOnClick: false,
-        maxWidth: "260px",
-        className: "ugis-popup",
-      });
 
       /**
        * Sources and layers belong to the style, so they must be recreated every
@@ -242,7 +287,10 @@ export function MapView({
         // Light basemap gets a darker line, dark basemap a lighter one; the
         // same grey on both would vanish into one of them. Shifted cool so it
         // separates from CARTO's neutral-grey road network.
-        const boundaryColor = themeRef.current === "dark" ? "#94a7c9" : "#4d5f80";
+        const boundaryColor = themeRef.current === "dark" ? "#bfdbfe" : "#42526f";
+        const boundaryHalo = themeRef.current === "dark"
+          ? "rgba(2, 6, 23, 0.9)"
+          : "rgba(255, 255, 255, 0.78)";
 
         ensureSource(ZONE_SOURCE_ID, {
           type: "geojson",
@@ -255,6 +303,32 @@ export function MapView({
           type: "geojson",
           data: wardsRef.current,
         });
+
+        ensureLayer(
+          {
+            id: LAYERS.wardHalo,
+            type: "line",
+            source: WARD_SOURCE_ID,
+            minzoom: WARD_MIN_ZOOM,
+            layout: {
+              "line-cap": "butt",
+              "line-join": "round",
+            },
+            paint: {
+              "line-dasharray": [3, 2],
+              "line-color": boundaryHalo,
+              "line-width": 3,
+              "line-opacity": [
+                "interpolate",
+                ["linear"],
+                ["zoom"],
+                WARD_MIN_ZOOM, 0,
+                12.6, 0.75,
+              ],
+            },
+          },
+          firstSymbolId,
+        );
 
         ensureLayer(
           {
@@ -283,7 +357,7 @@ export function MapView({
                * width fixed keeps the pattern stable; visibility is handled by
                * opacity instead, which interpolates cleanly.
                */
-              "line-width": 1.1,
+              "line-width": themeRef.current === "dark" ? 1.45 : 1.15,
               // Fades in across a zoom rather than snapping on, so crossing the
               // threshold reads as detail arriving instead of a layer blinking.
               "line-opacity": [
@@ -291,7 +365,27 @@ export function MapView({
                 ["linear"],
                 ["zoom"],
                 WARD_MIN_ZOOM, 0,
-                12.6, 0.6,
+                12.6, themeRef.current === "dark" ? 0.95 : 0.72,
+              ],
+            },
+          },
+          firstSymbolId,
+        );
+
+        ensureLayer(
+          {
+            id: LAYERS.zoneHalo,
+            type: "line",
+            source: ZONE_SOURCE_ID,
+            paint: {
+              "line-color": boundaryHalo,
+              "line-width": ["interpolate", ["linear"], ["zoom"], 8, 3, 12, 4.2, 16, 5.2],
+              "line-opacity": [
+                "interpolate",
+                ["linear"],
+                ["zoom"],
+                8, themeRef.current === "dark" ? 0.65 : 0.45,
+                14, themeRef.current === "dark" ? 0.45 : 0.3,
               ],
             },
           },
@@ -305,15 +399,15 @@ export function MapView({
             source: ZONE_SOURCE_ID,
             paint: {
               "line-color": boundaryColor,
-              "line-width": ["interpolate", ["linear"], ["zoom"], 8, 1, 12, 1.6, 16, 2.4],
+              "line-width": ["interpolate", ["linear"], ["zoom"], 8, 1.35, 12, 2, 16, 2.8],
               // Eases off once wards are drawn so the two do not read as equals.
               "line-opacity": [
                 "interpolate",
                 ["linear"],
                 ["zoom"],
-                8, 0.6,
-                12, 0.55,
-                14, 0.4,
+                8, themeRef.current === "dark" ? 0.95 : 0.68,
+                12, themeRef.current === "dark" ? 0.86 : 0.58,
+                14, themeRef.current === "dark" ? 0.68 : 0.42,
               ],
             },
           },
@@ -405,19 +499,21 @@ export function MapView({
           },
         });
 
-        ensureLayer({
-          id: LAYERS.clusterCount,
-          type: "symbol",
-          source: SOURCE_ID,
-          filter: ["has", "point_count"],
-          layout: {
-            "text-field": ["get", "point_count_abbreviated"],
-            "text-font": ["Open Sans Bold", "Arial Unicode MS Bold"],
-            "text-size": ["interpolate", ["linear"], ["get", "point_count"], 2, 12, 75, 15],
-            "text-allow-overlap": true,
-          },
-          paint: { "text-color": clusterText },
-        });
+        if (!fallbackStyleRef.current) {
+          ensureLayer({
+            id: LAYERS.clusterCount,
+            type: "symbol",
+            source: SOURCE_ID,
+            filter: ["has", "point_count"],
+            layout: {
+              "text-field": ["get", "point_count_abbreviated"],
+              "text-font": ["Open Sans Bold", "Arial Unicode MS Bold"],
+              "text-size": ["interpolate", ["linear"], ["get", "point_count"], 2, 12, 75, 15],
+              "text-allow-overlap": true,
+            },
+            paint: { "text-color": clusterText },
+          });
+        }
 
         /**
          * Individual reports: fill carries the issue type, the icon on top
@@ -492,6 +588,39 @@ export function MapView({
         if (map.getZoom() >= WARD_FETCH_ZOOM) onNeedWardsRef.current();
       });
 
+      const publishViewport = () => {
+        const bounds = map.getBounds();
+        onViewportChangeRef.current([
+          [bounds.getWest(), bounds.getSouth()],
+          [bounds.getEast(), bounds.getNorth()],
+        ]);
+        const center = map.getCenter();
+        onCameraChangeRef.current({
+          center: [center.lng, center.lat],
+          zoom: map.getZoom(),
+          bearing: map.getBearing(),
+          pitch: map.getPitch(),
+        });
+      };
+
+      /**
+       * `moveend` fires once per gesture, but a gesture is cheap to repeat:
+       * a flick-pan-flick across the city fires it three times in under a
+       * second, and each one refetches every report in the new viewport.
+       * A short trailing delay collapses that burst into the one viewport
+       * the user actually stopped on.
+       *
+       * Deliberately not applied to `load` — the first paint should fetch
+       * immediately, not 250 ms late.
+       */
+      const publishViewportSoon = () => {
+        clearTimeout(viewportTimer);
+        viewportTimer = setTimeout(publishViewport, 250);
+      };
+
+      map.on("load", publishViewport);
+      map.on("moveend", publishViewportSoon);
+
       // A cluster zooms to the level where it breaks apart.
       map.on("click", LAYERS.clusters, (event: MapLayerMouseEvent) => {
         const feature = event.features?.[0];
@@ -523,12 +652,7 @@ export function MapView({
         if (!feature || feature.geometry.type !== "Point") return;
 
         const props = feature.properties as unknown as MapFeatureProperties;
-        popup
-          .setLngLat(feature.geometry.coordinates as [number, number])
-          .setHTML(popupHtml(props))
-          .addTo(map);
-
-        onSelectRef.current(props.trackingId);
+        routerRef.current.push(`/track/${encodeURIComponent(props.trackingId)}`);
       });
 
       // Clicking bare map clears the selection.
@@ -537,7 +661,6 @@ export function MapView({
           layers: [LAYERS.point, LAYERS.clusters],
         });
         if (hits.length === 0) {
-          popup.remove();
           onSelectRef.current(null);
         }
       });
@@ -554,6 +677,7 @@ export function MapView({
 
     return () => {
       cancelled = true;
+      clearTimeout(viewportTimer);
       mapRef.current?.remove();
       mapRef.current = null;
     };
@@ -564,7 +688,7 @@ export function MapView({
 
   // Basemap follows the app theme; `styledata` reinstalls our layers after.
   useEffect(() => {
-    mapRef.current?.setStyle(BASEMAPS[theme]);
+    mapRef.current?.setStyle(mapStyle(theme, fallbackStyleRef.current));
   }, [theme]);
 
   useEffect(() => {
@@ -623,10 +747,54 @@ export function MapView({
   );
 }
 
+function readInitialFocus(): InitialFocus | null {
+  const params = new URLSearchParams(window.location.search);
+  const latParam = params.get("lat");
+  const lngParam = params.get("lng");
+  // `.get()` returns null when the param is absent, and `Number(null)` is 0
+  // — not NaN — so this must be checked before the finite check, or a plain
+  // `/map` visit (no lat/lng at all) is misread as a request to focus (0, 0).
+  if (latParam === null || lngParam === null) return null;
+
+  const lat = Number(latParam);
+  const lng = Number(lngParam);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return null;
+
+  const zoomParam = params.get("z");
+  const rawZoom = zoomParam === null ? NaN : Number(zoomParam);
+  const zoom = Number.isFinite(rawZoom)
+    ? Math.min(18, Math.max(10, rawZoom))
+    : 16;
+
+  return { center: [lng, lat], zoom };
+}
+
 /**
  * `match` on issueType → fill colour, built from the shared palette so the map
  * and the legend can never drift apart.
  */
+function mapStyle(
+  theme: "light" | "dark",
+  fallback: boolean,
+): string | StyleSpecification {
+  if (!fallback) return BASEMAPS[theme];
+
+  return {
+    version: 8,
+    sources: {},
+    layers: [
+      {
+        id: "offline-background",
+        type: "background",
+        paint: {
+          "background-color": theme === "dark" ? "#100e0c" : "#faf8f5",
+        },
+      },
+    ],
+  };
+}
+
 function issueColorExpression() {
   const cases = ALL_ISSUE_TYPES.flatMap((type) => [type, ISSUE_STYLES[type].color]);
   return [
@@ -726,27 +894,4 @@ function selectedRadius(selectedId: string | null) {
     15, pick(13, 9.5),
     17.5, pick(16, 12.5),
   ] as unknown as number;
-}
-
-function escapeHtml(value: string) {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
-/** Popup contents (roadmap 2.1.3): photo, status, and a link to tracking. */
-function popupHtml(props: MapFeatureProperties): string {
-  const id = escapeHtml(props.trackingId);
-  const address = props.addressText ? escapeHtml(props.addressText) : "";
-  const thumb = props.thumbnailUrl
-    ? `<img src="${escapeHtml(props.thumbnailUrl)}" alt="" class="ugis-popup-img" />`
-    : "";
-
-  return `${thumb}
-    <p class="ugis-popup-id">${id}</p>
-    <p class="ugis-popup-meta">${ISSUE_LABELS[props.issueType]} · ${STATUS_LABELS[props.status]}</p>
-    ${address ? `<p class="ugis-popup-meta">${address}</p>` : ""}
-    <a class="ugis-popup-link" href="/track/${id}">View report</a>`;
 }

@@ -227,6 +227,28 @@ export function LockIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+/** An eye — toggles password visibility on account forms. */
+export function EyeIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon {...props}>
+      <path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6" />
+      <circle cx="12" cy="12" r="2.75" />
+    </Icon>
+  );
+}
+
+/** A slashed eye — hides visible passwords on account forms. */
+export function EyeOffIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon {...props}>
+      <path d="m3 3 18 18" />
+      <path d="M10.6 6.2A10.2 10.2 0 0 1 12 6c6 0 9.5 6 9.5 6a17 17 0 0 1-2.4 3" />
+      <path d="M6.7 7.3A16.7 16.7 0 0 0 2.5 12s3.5 6 9.5 6c1.3 0 2.4-.3 3.5-.8" />
+      <path d="M10 10a2.75 2.75 0 0 0 4 4" />
+    </Icon>
+  );
+}
+
 /** A shield — the admin role. */
 export function ShieldIcon(props: SVGProps<SVGSVGElement>) {
   return (

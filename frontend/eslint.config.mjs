@@ -14,6 +14,8 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // Vendored MapLibre worker bundle, copied by scripts/sync-maplibre.mjs.
     "public/maplibre/**",
+    // Vendored browser-image-compression bundle, copied by scripts/sync-image-compression.mjs.
+    "public/vendor/**",
   ]),
 ]);
 

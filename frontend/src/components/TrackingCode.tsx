@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 
 import { CheckIcon, CopyIcon } from "./icons";
-import { cx } from "./ui";
+import { cx } from "./ui-styles";
 
 type CopyState = "idle" | "copied" | "failed";
 

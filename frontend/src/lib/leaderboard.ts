@@ -35,22 +35,33 @@ export type LeaderboardPage = {
  * Colour-coded, but never colour alone — each carries a label, so the ladder
  * is readable without relying on distinguishing four hues.
  */
-export const TIER_STYLES: Record<Tier, { label: string; className: string }> = {
+export const TIER_STYLES: Record<
+  Tier,
+  { label: string; className: string; colorClassName: string; glyph: string }
+> = {
   ROOKIE: {
     label: "Rookie",
-    className: "bg-surface-muted text-muted ring-border",
+    className: "bg-tier-rookie/12 text-tier-rookie ring-tier-rookie/25",
+    colorClassName: "text-tier-rookie",
+    glyph: "●",
   },
   CONTRIBUTOR: {
     label: "Contributor",
-    className: "bg-in-progress/12 text-in-progress ring-in-progress/25",
+    className: "bg-tier-contributor/12 text-tier-contributor ring-tier-contributor/25",
+    colorClassName: "text-tier-contributor",
+    glyph: "◆",
   },
   GUARDIAN: {
     label: "Guardian",
-    className: "bg-resolved/12 text-resolved ring-resolved/25",
+    className: "bg-tier-guardian/12 text-tier-guardian ring-tier-guardian/25",
+    colorClassName: "text-tier-guardian",
+    glyph: "⬟",
   },
   CHAMPION: {
     label: "Champion",
-    className: "bg-primary/12 text-primary ring-primary/25",
+    className: "bg-tier-champion/12 text-tier-champion ring-tier-champion/25",
+    colorClassName: "text-tier-champion",
+    glyph: "♛",
   },
 };
 
@@ -90,12 +101,12 @@ export async function fetchLeaderboard(
   if (scope.kind === "zone") query.set("zoneKey", scope.zoneKey);
   if (scope.kind === "ward") query.set("wardId", scope.wardId);
 
-  const res = await fetch(`/api/leaderboard?${query}`, {
-    signal,
-    // Standings change whenever anyone files a report; a cached board is a
-    // board people stop believing.
-    cache: "no-store",
-  });
+  // Standings change whenever anyone files a report, so this is deliberately
+  // not force-cached here. What it does now honour is the endpoint's own
+  // `s-maxage=60`: the board can be a minute behind, which is shorter than the
+  // gap between reports, and switching tabs stops re-running a grouped
+  // aggregate on a 0.1-CPU instance every time.
+  const res = await fetch(`/api/leaderboard?${query}`, { signal });
   if (!res.ok) throw new Error(`Leaderboard failed (${res.status})`);
   return (await res.json()) as LeaderboardPage;
 }

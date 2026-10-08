@@ -5,16 +5,15 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 
 import { BackButton } from "@/components/BackButton";
-import { GoogleButton } from "@/components/auth/GoogleButton";
-import { PhoneComingSoon } from "@/components/auth/PhoneComingSoon";
+import { DemoLoginButton } from "@/components/auth/DemoLoginButton";
 import { LockIcon } from "@/components/icons";
+import { authHref, safeNextPath } from "@/lib/authRedirect";
 import { supabase } from "@/lib/supabase";
-import { Button, Card, FieldError, Label, Spinner, inputClass } from "@/components/ui";
+import { Button, Card, FieldError, Label, PasswordInput, Spinner, inputClass } from "@/components/ui";
 
 /**
- * Email+password login, a Google button, and a disabled phone slot (v2 —
- * see docs/AuthDesign.md). `next` carries where the visitor was headed
- * before being redirected here (see `ReportForm`, `CleanupCard`).
+ * Email+password login. `next` carries where the visitor was headed before
+ * being redirected here (see `ReportForm`, `CleanupCard`).
  */
 export default function LoginPage() {
   return (
@@ -26,7 +25,7 @@ export default function LoginPage() {
 
 function LoginForm() {
   const router = useRouter();
-  const next = useSearchParams().get("next") || "/profile";
+  const next = safeNextPath(useSearchParams().get("next"));
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -52,15 +51,25 @@ function LoginForm() {
 
       <Card className="animate-rise mt-4 p-6 sm:p-8">
         <div
-          className="mx-auto flex size-12 items-center justify-center rounded-full bg-primary-soft text-primary"
+          className="flex size-12 items-center justify-center rounded-full bg-primary-soft text-primary"
           aria-hidden
         >
           <LockIcon className="size-6" />
         </div>
-        <h1 className="mt-4 text-center text-2xl font-semibold tracking-tight">Log in</h1>
-        <p className="mt-1.5 text-center text-sm text-muted">
+        <h1 className="mt-4 text-2xl font-semibold tracking-tight">Log in</h1>
+        <p className="mt-1.5 text-sm text-muted">
           Reporting and accepting cleanups require an account.
         </p>
+
+        <div className="mt-6">
+          <DemoLoginButton next={next} />
+        </div>
+
+        <div className="my-5 flex items-center gap-3" aria-hidden>
+          <span className="h-px flex-1 bg-border" />
+          <span className="text-xs text-muted">or</span>
+          <span className="h-px flex-1 bg-border" />
+        </div>
 
         <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-4">
           <div>
@@ -75,12 +84,14 @@ function LoginForm() {
               onChange={(e) => setEmail(e.target.value)}
               className={inputClass}
             />
+            <p className="mt-1.5 text-xs text-muted">
+              No real inbox needed — any address works, like you@gmail.com.
+            </p>
           </div>
           <div>
             <Label htmlFor="login-password">Password</Label>
-            <input
+            <PasswordInput
               id="login-password"
-              type="password"
               required
               autoComplete="current-password"
               value={password}
@@ -97,21 +108,10 @@ function LoginForm() {
           </Button>
         </form>
 
-        <div className="my-5 flex items-center gap-3" aria-hidden>
-          <span className="h-px flex-1 bg-border" />
-          <span className="text-xs text-muted">or</span>
-          <span className="h-px flex-1 bg-border" />
-        </div>
-
-        <div className="space-y-2.5">
-          <GoogleButton next={next} />
-          <PhoneComingSoon />
-        </div>
-
-        <p className="mt-6 text-center text-sm text-muted">
+        <p className="mt-6 text-sm text-muted">
           Don&rsquo;t have an account?{" "}
           <Link
-            href={`/signup?next=${encodeURIComponent(next)}`}
+            href={authHref("/signup", next)}
             className="font-medium text-primary hover:underline"
           >
             Sign up

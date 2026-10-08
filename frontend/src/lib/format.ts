@@ -5,7 +5,7 @@ export const ISSUE_LABELS: Record<IssueType, string> = {
   GARBAGE: "Garbage",
   SEWAGE: "Sewage",
   DRAINAGE: "Drainage",
-  STREETLIGHT: "Street light",
+  FOOTPATH: "Footpath",
   OTHER: "Other",
 };
 
@@ -60,6 +60,30 @@ export function formatDateTime(iso: string): string {
     timeStyle: "short",
     timeZone: "Asia/Kolkata",
   }).format(date);
+}
+
+/**
+ * Like {@link formatDateTime}, but always on a 12-hour clock with an
+ * uppercase AM/PM marker (e.g. "12 Jun 2026, 4:30 PM"). Used across the
+ * cleanup flow, where times are shown to citizens deciding whether to join.
+ */
+export function formatDateTime12(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  return new Intl.DateTimeFormat("en-IN", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+    timeZone: "Asia/Kolkata",
+  })
+    .formatToParts(date)
+    .map((part) =>
+      part.type === "dayPeriod" ? part.value.toUpperCase() : part.value,
+    )
+    .join("");
 }
 
 /**

@@ -11,7 +11,14 @@ import {
 } from "@/lib/api";
 import { ISSUE_LABELS, formatDateTime, timeAgo } from "@/lib/format";
 import { BroomIcon, InboxIcon } from "./icons";
-import { Card, EmptyState, Skeleton, StatusPill, cx } from "./ui";
+import { Card, EmptyState, Skeleton, StatusPill, cx } from "./ui-styles";
+
+const PARTICIPANT_STATUS_LABELS: Record<MyCleanupSummary["participantStatus"], string> = {
+  INVITED: "Invited",
+  REQUESTED: "Requested - waiting for approval",
+  APPROVED: "Approved participant",
+  REJECTED: "Request not approved",
+};
 
 const CLEANUP_STATUS_LABELS: Record<MyCleanupSummary["cleanupStatus"], string> = {
   ACCEPTED: "Locked — awaiting proof",
@@ -84,7 +91,7 @@ export function MyActivity() {
               <li key={r.trackingId}>
                 <Link
                   href={`/track/${encodeURIComponent(r.trackingId)}`}
-                  className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-surface-muted sm:px-5"
+                  className="flex items-center gap-2 px-4 py-3 transition-colors hover:bg-surface-muted sm:gap-3 sm:px-5"
                 >
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium">
@@ -106,14 +113,14 @@ export function MyActivity() {
 
           <ActivitySection
             icon={<BroomIcon className="size-4" />}
-            title="Cleanups you own"
-            emptyText="You haven’t taken on a cleanup yet."
+            title="Cleanup activity"
+            emptyText="You haven’t joined a cleanup yet."
           >
             {cleanups.map((c, i) => (
               <li key={`${c.complaintTrackingId}-${i}`}>
                 <Link
                   href={`/track/${encodeURIComponent(c.complaintTrackingId)}`}
-                  className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-surface-muted sm:px-5"
+                  className="flex items-center gap-2 px-4 py-3 transition-colors hover:bg-surface-muted sm:gap-3 sm:px-5"
                 >
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium">
@@ -123,6 +130,8 @@ export function MyActivity() {
                       </span>
                     </p>
                     <p className="mt-0.5 truncate text-xs text-muted">
+                      {c.owner ? "Owner" : PARTICIPANT_STATUS_LABELS[c.participantStatus]}
+                      {" · "}
                       {c.wardLabel ?? "Location on file"}
                       {c.plannedAt && ` · planned ${formatDateTime(c.plannedAt)}`}
                     </p>
@@ -134,7 +143,9 @@ export function MyActivity() {
                       c.cleanupStatus === "REJECTED" && "text-muted",
                     )}
                   >
-                    {CLEANUP_STATUS_LABELS[c.cleanupStatus]}
+                    {c.owner
+                      ? CLEANUP_STATUS_LABELS[c.cleanupStatus]
+                      : PARTICIPANT_STATUS_LABELS[c.participantStatus]}
                   </span>
                 </Link>
               </li>

@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 
 import { AlertIcon } from "@/components/icons";
-import { Button, ButtonLink } from "@/components/ui";
+import { Button, ButtonLink } from "@/components/ui-styles";
 
 /**
  * Catches render and data-fetch failures — most often the API being down,

@@ -1,10 +1,14 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { ISSUE_LABELS, formatCoords, timeAgo } from "@/lib/format";
+import type { ComplaintStatus, IssueType } from "@/lib/api";
+import { ISSUE_LABELS, STATUS_LABELS, formatCoords, timeAgo } from "@/lib/format";
+import { ALL_ISSUE_TYPES, ISSUE_ICON_PATHS, ISSUE_STYLES } from "@/lib/issueStyle";
 import {
+  BANGALORE_DATA_BOUNDS,
   EMPTY_BOUNDARIES,
   EMPTY_COLLECTION,
   fetchMapFeatures,
@@ -14,42 +18,80 @@ import {
   type BoundaryCollection,
   type Bounds,
   type FeatureCollection,
+  type MapCamera,
 } from "@/lib/map";
+import { getMapCache, isMapCachePrimed } from "@/lib/mapCache";
 import { resolveTheme, useThemeChoice } from "@/lib/theme";
 import { useTick } from "@/lib/useTick";
+import { FilterDropdown } from "./FilterDropdown";
 import { MapLegend } from "./MapLegend";
 import { MapView } from "./MapView";
 import { InboxIcon, PinIcon, SearchIcon } from "./icons";
-import { ButtonLink, Skeleton, StatusPill, cx, inputClass } from "./ui";
+import { ButtonLink, Skeleton, StatusPill, cx, inputClass } from "./ui-styles";
 
 type Load =
   | { kind: "loading" }
   | { kind: "ready"; data: FeatureCollection }
   | { kind: "error"; message: string };
 
+type StatusFilter = "ALL" | ComplaintStatus;
+type IssueFilter = "ALL" | IssueType;
+
+const STATUS_FILTERS: StatusFilter[] = ["ALL", "REPORTED", "IN_PROGRESS", "RESOLVED"];
+
 /**
  * The map screen: a scrollable report rail beside a full-bleed map, mirroring
  * the NammaPothole layout. On a phone the rail becomes a sheet below the map.
  */
 export function MapExplorer() {
-  const [load, setLoad] = useState<Load>({ kind: "loading" });
+  // Seeded from the page-lifetime cache so returning to /map from another tab
+  // paints instantly with no skeleton and no refetch. A full reload clears the
+  // cache module, which is the only intended way to refresh.
+  const [load, setLoad] = useState<Load>(() => {
+    const { features } = getMapCache();
+    return features ? { kind: "ready", data: features } : { kind: "loading" };
+  });
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
-  const [zones, setZones] = useState<BoundaryCollection>(EMPTY_BOUNDARIES);
-  const [wards, setWards] = useState<BoundaryCollection>(EMPTY_BOUNDARIES);
-  const [initialBounds, setInitialBounds] = useState<Bounds | null>(null);
-  const [needWards, setNeedWards] = useState(false);
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL");
+  const [issueFilter, setIssueFilter] = useState<IssueFilter>("ALL");
+  const [zones, setZones] = useState<BoundaryCollection>(
+    () => getMapCache().zones ?? EMPTY_BOUNDARIES,
+  );
+  const [wards, setWards] = useState<BoundaryCollection>(
+    () => getMapCache().wards ?? EMPTY_BOUNDARIES,
+  );
+  // First visit frames on the ward extent; return visits restore the exact
+  // camera below and ignore this.
+  const [initialBounds, setInitialBounds] = useState<Bounds | null>(
+    () => getMapCache().wardExtent,
+  );
+  const [needWards, setNeedWards] = useState(() => getMapCache().needWards);
   const listRef = useRef<HTMLUListElement>(null);
+  const mapDataControllerRef = useRef<AbortController | null>(null);
+  // The exact view the user last left the map on. Captured once at mount so
+  // feeding camera updates back into the cache can't change what we pass down.
+  const [initialCamera] = useState(() => getMapCache().camera);
+  // When restoring from cache, the freshly-created map fires one "load" viewport
+  // event for the view we already have data for. Swallow exactly that one so a
+  // return visit makes no network request at all.
+  const skipNextViewportRef = useRef(isMapCachePrimed());
 
   const themeChoice = useThemeChoice();
   // `null` until mount; the map is only created once a real theme is known so
   // it never has to swap basemaps on first paint.
   const theme = themeChoice === null ? null : resolveTheme(themeChoice);
 
-  useEffect(() => {
+  const loadMapFeatures = useCallback((bounds: Bounds) => {
+    mapDataControllerRef.current?.abort();
     const controller = new AbortController();
-    fetchMapFeatures(controller.signal)
-      .then((data) => setLoad({ kind: "ready", data }))
+    mapDataControllerRef.current = controller;
+
+    fetchMapFeatures(controller.signal, bounds)
+      .then((data) => {
+        getMapCache().features = data;
+        setLoad({ kind: "ready", data });
+      })
       .catch((err: unknown) => {
         if (err instanceof DOMException && err.name === "AbortError") return;
         setLoad({
@@ -58,8 +100,22 @@ export function MapExplorer() {
             err instanceof Error ? err.message : "Could not load map data",
         });
       });
-    return () => controller.abort();
   }, []);
+
+  useEffect(() => {
+    // Already loaded once this page load — the cache seeded the state above.
+    if (isMapCachePrimed()) return;
+    loadMapFeatures(BANGALORE_DATA_BOUNDS);
+    return () => mapDataControllerRef.current?.abort();
+  }, [loadMapFeatures]);
+
+  const handleViewportChange = useCallback((bounds: Bounds) => {
+    if (skipNextViewportRef.current) {
+      skipNextViewportRef.current = false;
+      return;
+    }
+    loadMapFeatures(bounds);
+  }, [loadMapFeatures]);
 
   /**
    * Zone outlines and the framing extent — both small, both wanted on first
@@ -67,19 +123,32 @@ export function MapExplorer() {
    * them, so a failure here must not take the reports down with it.
    */
   useEffect(() => {
+    const cache = getMapCache();
     const controller = new AbortController();
-    fetchZoneBoundaries(controller.signal)
-      .then(setZones)
-      .catch(() => {
-        // Non-fatal by design; the map simply draws no zone outlines.
-      });
-    fetchWardBounds(controller.signal)
-      .then(setInitialBounds)
-      .catch(() => {
-        // Falls back to the fixed Bangalore centre the map was created with.
-      });
+    if (!cache.zones) {
+      fetchZoneBoundaries(controller.signal)
+        .then((data) => {
+          cache.zones = data;
+          setZones(data);
+        })
+        .catch(() => {
+          // Non-fatal by design; the map simply draws no zone outlines.
+        });
+    }
+    // Needed only to frame a first visit — skip it entirely once the user has
+    // a saved camera to restore to.
+    if (!cache.wardExtent && !initialCamera) {
+      fetchWardBounds(controller.signal)
+        .then((bounds) => {
+          cache.wardExtent = bounds;
+          setInitialBounds((prev) => prev ?? bounds);
+        })
+        .catch(() => {
+          // Falls back to the fixed Bangalore centre the map was created with.
+        });
+    }
     return () => controller.abort();
-  }, []);
+  }, [initialCamera]);
 
   /**
    * Ward outlines are an order of magnitude larger than the zones and are not
@@ -88,9 +157,15 @@ export function MapExplorer() {
    */
   useEffect(() => {
     if (!needWards) return;
+    const cache = getMapCache();
+    // Already fetched this page load — the state initializer seeded it from cache.
+    if (cache.wards) return;
     const controller = new AbortController();
     fetchWardBoundaries(controller.signal)
-      .then(setWards)
+      .then((data) => {
+        cache.wards = data;
+        setWards(data);
+      })
       .catch(() => {
         // Non-fatal; zone outlines still carry the shape.
       });
@@ -99,22 +174,41 @@ export function MapExplorer() {
 
   // Fires on every zoom frame, so it must stay cheap and idempotent — setting
   // a boolean that is already true is a no-op in React.
-  const requestWards = useCallback(() => setNeedWards(true), []);
+  const requestWards = useCallback(() => {
+    getMapCache().needWards = true;
+    setNeedWards(true);
+  }, []);
+
+  // The map settled on a new view — remember it verbatim so a return visit
+  // restores exactly this position. Cache-only: nothing here re-renders.
+  const handleCameraChange = useCallback((camera: MapCamera) => {
+    getMapCache().camera = camera;
+  }, []);
 
   const data = load.kind === "ready" ? load.data : EMPTY_COLLECTION;
+  const counts = useMemo(() => countFilters(data), [data]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toUpperCase();
-    if (!q) return data.features;
     return data.features.filter((f) => {
       const p = f.properties;
-      return (
+      const matchesQuery =
+        !q ||
         p.trackingId.includes(q) ||
-        (p.addressText ?? "").toUpperCase().includes(q) ||
-        ISSUE_LABELS[p.issueType].toUpperCase().includes(q)
-      );
+        ISSUE_LABELS[p.issueType].toUpperCase().includes(q);
+      const matchesStatus = statusFilter === "ALL" || p.status === statusFilter;
+      const matchesIssue = issueFilter === "ALL" || p.issueType === issueFilter;
+      return matchesQuery && matchesStatus && matchesIssue;
     });
-  }, [data, query]);
+  }, [data, issueFilter, query, statusFilter]);
+
+  const filteredData = useMemo<FeatureCollection>(() => ({
+    type: "FeatureCollection",
+    features: filtered,
+  }), [filtered]);
+
+  const hasFilters = query.trim() !== "" || statusFilter !== "ALL" || issueFilter !== "ALL";
+  const hasSearch = query.trim() !== "";
 
   return (
     <div className="flex flex-col lg:h-[calc(100dvh-4rem)] lg:flex-row">
@@ -129,9 +223,36 @@ export function MapExplorer() {
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search by code, area, or type"
+              placeholder="Search by code or issue type"
               aria-label="Search reports"
               className={cx(inputClass, "pl-10")}
+            />
+          </div>
+
+          <div className="mt-4 flex gap-2">
+            <FilterDropdown
+              label="Status"
+              value={statusFilter}
+              onChange={setStatusFilter}
+              options={STATUS_FILTERS.map((status) => ({
+                value: status,
+                label: status === "ALL" ? "All" : STATUS_LABELS[status],
+                count: status === "ALL" ? data.features.length : counts.status[status],
+              }))}
+            />
+            <FilterDropdown
+              label="Issue"
+              value={issueFilter}
+              onChange={setIssueFilter}
+              options={[
+                { value: "ALL" as const, label: "All issues", count: data.features.length },
+                ...ALL_ISSUE_TYPES.map((type) => ({
+                  value: type,
+                  label: ISSUE_LABELS[type],
+                  count: counts.issue[type],
+                  icon: <IssueDot type={type} />,
+                })),
+              ]}
             />
           </div>
         </div>
@@ -170,14 +291,18 @@ export function MapExplorer() {
                 <InboxIcon />
               </span>
               <p className="font-medium">
-                {query ? "Nothing matches that search" : "No reports yet"}
+                {hasSearch
+                  ? "Nothing matches that search"
+                  : hasFilters
+                    ? "No reports match these filters"
+                    : "No reports yet"}
               </p>
               <p className="mt-1.5 text-sm text-muted">
-                {query
-                  ? "Try a tracking code, area, or issue type."
+                {hasFilters
+                  ? "Try a different status, issue type, tracking code, or area."
                   : "The first report will appear here the moment it's submitted."}
               </p>
-              {!query && (
+              {!hasFilters && (
                 <ButtonLink href="/report" className="mt-5">
                   Report the first issue
                 </ButtonLink>
@@ -191,7 +316,6 @@ export function MapExplorer() {
                 key={feature.properties.trackingId}
                 feature={feature}
                 selected={feature.properties.trackingId === selectedId}
-                onSelect={setSelectedId}
               />
             ))}
         </ul>
@@ -209,11 +333,14 @@ export function MapExplorer() {
           <div className="skeleton size-full" />
         ) : (
           <MapView
-            data={data}
+            data={filteredData}
             zones={zones}
             wards={wards}
             initialBounds={initialBounds}
+            initialCamera={initialCamera}
             onNeedWards={requestWards}
+            onViewportChange={handleViewportChange}
+            onCameraChange={handleCameraChange}
             theme={theme}
             selectedId={selectedId}
             onSelect={setSelectedId}
@@ -225,10 +352,12 @@ export function MapExplorer() {
             <span className="pointer-events-auto inline-flex items-center gap-2 rounded-full border border-border bg-background/90 px-3.5 py-2 text-sm shadow-[var(--shadow-card)] backdrop-blur">
               <span className="size-2 rounded-full bg-primary" aria-hidden />
               <strong className="font-semibold tabular-nums">
-                {data.features.length}
+                {filtered.length}
               </strong>
               <span className="text-muted">
-                {data.features.length === 1 ? "report" : "reports"}
+                {filtered.length === data.features.length
+                  ? data.features.length === 1 ? "report" : "reports"
+                  : `of ${data.features.length}`}
               </span>
             </span>
           </div>
@@ -242,14 +371,52 @@ export function MapExplorer() {
   );
 }
 
+function IssueDot({ type }: { type: IssueType }) {
+  const { color, icon } = ISSUE_STYLES[type];
+
+  return (
+    <span
+      className="flex size-5 shrink-0 items-center justify-center rounded-full ring-1 ring-inset ring-black/10"
+      style={{ background: color }}
+      aria-hidden
+    >
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="#ffffff"
+        strokeWidth={2.7}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className="size-3"
+        dangerouslySetInnerHTML={{ __html: ISSUE_ICON_PATHS[icon] ?? "" }}
+      />
+    </span>
+  );
+}
+
+function countFilters(data: FeatureCollection) {
+  const status = Object.fromEntries(
+    STATUS_FILTERS.filter((s): s is ComplaintStatus => s !== "ALL").map((s) => [s, 0]),
+  ) as Record<ComplaintStatus, number>;
+  const issue = Object.fromEntries(ALL_ISSUE_TYPES.map((type) => [type, 0])) as Record<
+    IssueType,
+    number
+  >;
+
+  for (const feature of data.features) {
+    status[feature.properties.status] += 1;
+    issue[feature.properties.issueType] += 1;
+  }
+
+  return { status, issue };
+}
+
 function ReportRow({
   feature,
   selected,
-  onSelect,
 }: {
   feature: FeatureCollection["features"][number];
   selected: boolean;
-  onSelect: (id: string) => void;
 }) {
   const p = feature.properties;
   const tick = useTick();
@@ -258,23 +425,25 @@ function ReportRow({
 
   return (
     <li>
-      <button
-        type="button"
-        onClick={() => onSelect(p.trackingId)}
+      <Link
+        href={`/track/${encodeURIComponent(p.trackingId)}`}
         aria-current={selected}
         className={cx(
           "flex w-full items-center gap-3 p-4 text-left transition-colors",
           selected ? "bg-primary-soft" : "hover:bg-surface-muted",
         )}
       >
-        <span className="size-12 shrink-0 overflow-hidden rounded-lg bg-surface-muted">
+        <span className="relative size-12 shrink-0 overflow-hidden rounded-lg bg-surface-muted">
           {p.thumbnailUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
+            // next/image: the rail loads a ~48px WebP through the optimizer
+            // instead of the full photo, and off-screen rows aren't fetched
+            // until scrolled into view.
+            <Image
               src={p.thumbnailUrl}
               alt=""
-              loading="lazy"
-              className="size-full object-cover"
+              fill
+              sizes="48px"
+              className="object-cover"
             />
           ) : (
             <span className="flex size-full items-center justify-center text-muted/50">
@@ -299,18 +468,7 @@ function ReportRow({
         </span>
 
         <StatusPill status={p.status} className="shrink-0" />
-      </button>
-
-      {selected && (
-        <div className="animate-fade px-4 pb-4">
-          <Link
-            href={`/track/${p.trackingId}`}
-            className="text-sm font-medium text-primary hover:underline"
-          >
-            View full report →
-          </Link>
-        </div>
-      )}
+      </Link>
     </li>
   );
 }

@@ -1,6 +1,6 @@
 import { ReportCard } from "./ReportCard";
 import { InboxIcon } from "./icons";
-import { ButtonLink, EmptyState, Skeleton } from "./ui";
+import { ButtonLink, EmptyState, Skeleton } from "./ui-styles";
 import { ApiError, listComplaints, type ComplaintPage } from "@/lib/api";
 
 type Failure = "offline" | "error";

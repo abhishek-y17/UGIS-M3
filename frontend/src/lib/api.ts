@@ -31,7 +31,7 @@ export type IssueType =
   | "GARBAGE"
   | "SEWAGE"
   | "DRAINAGE"
-  | "STREETLIGHT"
+  | "FOOTPATH"
   | "OTHER";
 
 export type ComplaintStatus = "REPORTED" | "IN_PROGRESS" | "RESOLVED";
@@ -70,6 +70,59 @@ export type ComplaintPage = {
   totalItems: number;
   totalPages: number;
   hasMore: boolean;
+};
+
+export type ComplaintIssueStats = {
+  issueType: IssueType;
+  total: number;
+  active: number;
+  reported: number;
+  inProgress: number;
+  resolved: number;
+};
+
+export type ComplaintStats = {
+  total: number;
+  reported: number;
+  inProgress: number;
+  resolved: number;
+  byIssue: ComplaintIssueStats[];
+};
+
+type LegacyComplaintStats = {
+  total?: number;
+  REPORTED?: number;
+  IN_PROGRESS?: number;
+  RESOLVED?: number;
+};
+
+function isComplaintStats(value: ComplaintStats | LegacyComplaintStats): value is ComplaintStats {
+  return "byIssue" in value && Array.isArray(value.byIssue);
+}
+
+export type Hotspot = {
+  reportCount: number;
+  openCount: number;
+  dominantIssue: IssueType;
+  latestAt: string;
+  radiusMeters: number;
+  lat: number;
+  lng: number;
+};
+
+type HotspotFeatureCollection = {
+  type: "FeatureCollection";
+  features: {
+    type: "Feature";
+    geometry: { type: "Point"; coordinates: [number, number] };
+    properties: {
+      reportCount: number;
+      openCount: number;
+      dominantIssue: IssueType;
+      latestAt: string;
+      radiusMeters: number;
+    };
+  }[];
 };
 
 export type CreateComplaintInput = {
@@ -113,18 +166,33 @@ type RequestOptions = {
   body?: BodyInit | null;
   headers?: Record<string, string>;
   signal?: AbortSignal;
-  /** Server-side list fetches opt out of caching so the page never goes stale. */
+  /** Self-scoped reads pass "no-store" — see the note on `revalidate`. */
   cache?: RequestCache;
+  /**
+   * Seconds a *public* read may be reused for. Set on the getters whose
+   * responses are identical for every caller; a shared cache holding a
+   * self-scoped response would serve one citizen's data to the next, so
+   * anything derived from the caller's token stays on `cache: "no-store"`.
+   */
+  revalidate?: number;
+  /** Cache tags, so a submit can expire exactly what it invalidated. */
+  tags?: string[];
 };
 
 /** Exported so `admin.ts` can reuse the same error handling. */
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const headers = { ...options.headers };
-  // getSession() reads from memory/localStorage and only hits the network
-  // when a refresh is actually due, so this stays cheap on every call.
-  const { data } = await supabase.auth.getSession();
-  const token = data.session?.access_token;
-  if (token) headers.Authorization = `Bearer ${token}`;
+  // Browser only. The session lives in localStorage, so on the server there is
+  // never one to find — asking was pure overhead on every server-rendered
+  // fetch. Skipping it also guarantees no Authorization header reaches a
+  // response marked public, which is what keeps those cacheable at the edge.
+  if (typeof window !== "undefined") {
+    // getSession() reads from memory/localStorage and only hits the network
+    // when a refresh is actually due, so this stays cheap on every call.
+    const { data } = await supabase.auth.getSession();
+    const token = data.session?.access_token;
+    if (token) headers.Authorization = `Bearer ${token}`;
+  }
 
   let res: Response;
   try {
@@ -134,6 +202,10 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
       headers,
       signal: options.signal,
       cache: options.cache,
+      next:
+        options.revalidate === undefined && options.tags === undefined
+          ? undefined
+          : { revalidate: options.revalidate, tags: options.tags },
     });
   } catch (err) {
     if (err instanceof DOMException && err.name === "AbortError") throw err;
@@ -172,12 +244,22 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
 
 export function createComplaint(
   input: CreateComplaintInput,
+  photo: File,
   signal?: AbortSignal,
 ): Promise<Complaint> {
+  const form = new FormData();
+  // The JSON fields ride in a `report` part typed application/json so the
+  // backend binds them to CreateComplaintRequest; the photo is a required
+  // second part. Content-Type is left unset — the browser sets the multipart
+  // boundary. See uploadComplaintPhoto for the same pattern.
+  form.append(
+    "report",
+    new Blob([JSON.stringify(input)], { type: "application/json" }),
+  );
+  form.append("file", photo);
   return request<Complaint>("/api/complaints", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(input),
+    body: form,
     signal,
   });
 }
@@ -197,13 +279,96 @@ export function uploadComplaintPhoto(
   );
 }
 
+export type Classification = {
+  issueType: IssueType;
+  severity: "low" | "medium" | "high";
+  confidence: number;
+  title: string;
+  description: string;
+  suggestedDepartment: string;
+  needsManualReview?: boolean;
+};
+
+type RawClassification = Partial<Classification> & {
+  issue_type?: string;
+  suggested_department?: string;
+  needs_manual_review?: boolean;
+};
+
+const CLASSIFICATION_ISSUES: Record<string, IssueType> = {
+  trash_dump: "GARBAGE",
+  garbage: "GARBAGE",
+  pothole: "POTHOLE",
+  sewage_issue: "SEWAGE",
+  sewage: "SEWAGE",
+  drainage_issue: "DRAINAGE",
+  drainage: "DRAINAGE",
+  footpath_issue: "FOOTPATH",
+  footpath: "FOOTPATH",
+  sidewalk: "FOOTPATH",
+  other: "OTHER",
+  unclear: "OTHER",
+};
+
+function normalizeClassificationIssue(value: unknown): IssueType {
+  const key = String(value ?? "").trim().toLowerCase();
+  return CLASSIFICATION_ISSUES[key] ?? "OTHER";
+}
+
+function normalizeClassificationSeverity(value: unknown): Classification["severity"] {
+  const severity = String(value ?? "").trim().toLowerCase();
+  return severity === "medium" || severity === "high" ? severity : "low";
+}
+
+function normalizeClassification(value: RawClassification): Classification {
+  const issueType = normalizeClassificationIssue(value.issueType ?? value.issue_type);
+  const description = String(value.description ?? "").trim();
+  return {
+    issueType,
+    severity: normalizeClassificationSeverity(value.severity),
+    confidence: typeof value.confidence === "number" ? value.confidence : 0,
+    title: String(value.title ?? "Manual review needed").trim(),
+    description:
+      description.length >= 10
+        ? description
+        : "We could not confidently classify this image, but you can still submit the report for manual review.",
+    suggestedDepartment: String(
+      value.suggestedDepartment ?? value.suggested_department ?? "General Municipal Services",
+    ).trim(),
+    needsManualReview:
+      value.needsManualReview ?? value.needs_manual_review ?? issueType === "OTHER",
+  };
+}
+
+/** Send a photo to the ML service for auto-classification. */
+export async function classifyPhoto(file: File, signal?: AbortSignal): Promise<Classification> {
+  const form = new FormData();
+  form.append("image", file); // the ml-service reads the field named "image"
+  // Content-Type unset on purpose - the browser sets the multipart boundary.
+  const result = await request<RawClassification>("/ml/classify", {
+    method: "POST",
+    body: form,
+    signal,
+  });
+  return normalizeClassification(result);
+}
+
+/**
+ * Cache tag for everything derived from the complaint table.
+ *
+ * A citizen who has just filed a report must see it immediately, not in up to
+ * a minute — so the submit path expires this tag rather than waiting the
+ * window out. See `revalidateReports()` in `lib/revalidate.ts`.
+ */
+export const COMPLAINTS_TAG = "complaints";
+
 export function getComplaint(
   trackingId: string,
   signal?: AbortSignal,
 ): Promise<Complaint> {
   return request<Complaint>(
     `/api/complaints/${encodeURIComponent(trackingId)}`,
-    { signal, cache: "no-store" },
+    { signal, revalidate: 60, tags: [COMPLAINTS_TAG] },
   );
 }
 
@@ -218,7 +383,57 @@ export function listComplaints(
   const qs = query.toString();
   return request<ComplaintPage>(`/api/complaints${qs ? `?${qs}` : ""}`, {
     signal,
-    cache: "no-store",
+    revalidate: 60,
+    tags: [COMPLAINTS_TAG],
+  });
+}
+
+export async function getComplaintStats(signal?: AbortSignal): Promise<ComplaintStats> {
+  const stats = await request<ComplaintStats | LegacyComplaintStats>("/api/complaints/stats", {
+    signal,
+    revalidate: 60,
+    tags: [COMPLAINTS_TAG],
+  });
+  if (isComplaintStats(stats)) return stats;
+
+  const legacy = stats as LegacyComplaintStats;
+
+  return {
+    total: legacy.total ?? 0,
+    reported: legacy.REPORTED ?? 0,
+    inProgress: legacy.IN_PROGRESS ?? 0,
+    resolved: legacy.RESOLVED ?? 0,
+    byIssue: [],
+  };
+}
+
+export async function getHotspots(
+  params: { radiusMeters?: number; minReports?: number; limit?: number } = {},
+  signal?: AbortSignal,
+): Promise<Hotspot[]> {
+  const query = new URLSearchParams({
+    radiusMeters: String(params.radiusMeters ?? 150),
+    minReports: String(params.minReports ?? 2),
+    limit: String(params.limit ?? 50),
+  });
+
+  const collection = await request<HotspotFeatureCollection>(
+    `/api/complaints/hotspots?${query}`,
+    { signal, revalidate: 60, tags: [COMPLAINTS_TAG] },
+  );
+
+  return collection.features.map((feature) => {
+    const [lng, lat] = feature.geometry.coordinates;
+    const props = feature.properties;
+    return {
+      reportCount: props.reportCount,
+      openCount: props.openCount,
+      dominantIssue: props.dominantIssue,
+      latestAt: props.latestAt,
+      radiusMeters: props.radiusMeters,
+      lat,
+      lng,
+    };
   });
 }
 
@@ -238,15 +453,25 @@ export function getMyComplaints(
 }
 
 export type CleanupStatus = "ACCEPTED" | "PROOF_SUBMITTED" | "VERIFIED" | "REJECTED";
+export type CleanupParticipantStatus = "INVITED" | "REQUESTED" | "APPROVED" | "REJECTED";
+
+export type CleanupParticipant = {
+  id: string;
+  userId: string;
+  name: string;
+  status: CleanupParticipantStatus;
+};
 
 export type CleanupInfo = {
   status: CleanupStatus;
+  ownerUserId: string;
   ownerName: string;
   /** Owner-announced cleaning time — full date and time, ISO 8601. */
   plannedAt: string | null;
   proofPhotoUrl: string | null;
   participantNames: string | null;
   participantCount: number | null;
+  participants: CleanupParticipant[];
   acceptedAt: string;
   submittedAt: string | null;
   verifiedAt: string | null;
@@ -273,6 +498,8 @@ export type MyCleanupSummary = {
   complaintStatus: ComplaintStatus;
   wardLabel: string | null;
   cleanupStatus: CleanupStatus;
+  participantStatus: CleanupParticipantStatus;
+  owner: boolean;
   plannedAt: string | null;
   participantCount: number | null;
   acceptedAt: string;
@@ -331,6 +558,54 @@ export function acceptCleanup(
   );
 }
 
+export function applyForCleanup(
+  trackingId: string,
+  signal?: AbortSignal,
+): Promise<CleanupInfo> {
+  return request<CleanupInfo>(
+    `/api/complaints/${encodeURIComponent(trackingId)}/cleanup/apply`,
+    { method: "POST", signal },
+  );
+}
+
+export function inviteCleanupParticipant(
+  trackingId: string,
+  username: string,
+  signal?: AbortSignal,
+): Promise<CleanupInfo> {
+  return request<CleanupInfo>(
+    `/api/complaints/${encodeURIComponent(trackingId)}/cleanup/participants`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username }),
+      signal,
+    },
+  );
+}
+
+export function acceptCleanupInvite(
+  trackingId: string,
+  signal?: AbortSignal,
+): Promise<CleanupInfo> {
+  return request<CleanupInfo>(
+    `/api/complaints/${encodeURIComponent(trackingId)}/cleanup/participants/me/accept`,
+    { method: "POST", signal },
+  );
+}
+
+export function decideCleanupParticipant(
+  trackingId: string,
+  participantId: string,
+  decision: "approve" | "reject",
+  signal?: AbortSignal,
+): Promise<CleanupInfo> {
+  return request<CleanupInfo>(
+    `/api/complaints/${encodeURIComponent(trackingId)}/cleanup/participants/${encodeURIComponent(participantId)}/${decision}`,
+    { method: "POST", signal },
+  );
+}
+
 export function submitCleanupProof(
   trackingId: string,
   input: SubmitCleanupProofInput,
@@ -350,6 +625,7 @@ export type Profile = {
   id: string;
   email: string;
   name: string;
+  username: string;
   role: "USER" | "ADMIN";
   createdAt: string;
 };
@@ -357,6 +633,34 @@ export type Profile = {
 /** The logged-in caller's own account (Phase 7). Authenticated — see `request()`. */
 export function getProfile(signal?: AbortSignal): Promise<Profile> {
   return request<Profile>("/api/profile", { signal, cache: "no-store" });
+}
+
+export type UsernameAvailability = {
+  username: string;
+  available: boolean;
+  valid: boolean;
+  status: "AVAILABLE" | "TAKEN" | "INVALID" | "BLOCKED";
+  message: string;
+};
+
+export function checkUsername(
+  username: string,
+  signal?: AbortSignal,
+): Promise<UsernameAvailability> {
+  return request<UsernameAvailability>(
+    `/api/usernames/check?username=${encodeURIComponent(username)}`,
+    { signal, cache: "no-store" },
+  );
+}
+
+export type MyPoints = {
+  totalPoints: number;
+  tier: "ROOKIE" | "CONTRIBUTOR" | "GUARDIAN" | "CHAMPION";
+};
+
+/** The logged-in caller's current points total and tier. Authenticated. */
+export function getMyPoints(signal?: AbortSignal): Promise<MyPoints> {
+  return request<MyPoints>("/api/points/me", { signal, cache: "no-store" });
 }
 
 /**

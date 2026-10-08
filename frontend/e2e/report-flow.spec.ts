@@ -15,6 +15,21 @@ async function loginAsTestUser(page: Page) {
   await page.waitForURL((url) => !url.pathname.startsWith("/login"), { timeout: 10_000 });
 }
 
+/**
+ * Locks in the current pin as the report's location.
+ *
+ * Since the centre-pin rework a coordinate is a proposal until "Confirm
+ * location" is pressed — until then the form holds null and the submit button
+ * stays disabled, the same way a missing photo blocks it.
+ */
+async function confirmLocation(page: Page) {
+  await page.getByTestId("confirm-location").click();
+  await expect(page.getByTestId("location-confirmed")).toBeVisible();
+}
+
+/** The report form's photo input, kept as a fixture path in one place. */
+const PHOTO_FIXTURE = "e2e/fixtures/issue-photo.jpg";
+
 /** The slice of the MapLibre instance the map tests assert against. */
 type MapHandle = {
   isStyleLoaded(): boolean;
@@ -85,7 +100,7 @@ test.describe("navigation and static routes", () => {
     await page.goto("/report");
     await page.getByRole("link", { name: "Track", exact: true }).click();
     await expect(page).toHaveURL(/\/track$/);
-    await page.getByRole("link", { name: "UGIS" }).click();
+    await page.getByRole("link", { name: "Spotix" }).click();
     await expect(page).toHaveURL(/\/$/);
   });
 
@@ -278,7 +293,7 @@ test.describe("navigation and static routes", () => {
     const res = await request.get("/manifest.webmanifest");
     expect(res.status()).toBe(200);
     const manifest = await res.json();
-    expect(manifest.name).toContain("UGIS");
+    expect(manifest.name).toContain("Spotix");
     expect(manifest.display).toBe("standalone");
     expect(manifest.icons.length).toBeGreaterThan(0);
     expect(manifest.start_url).toBe("/");
@@ -343,9 +358,9 @@ test.describe("full report → track loop", () => {
 
     await page.goto("/report");
 
-    // Geolocation resolves from the mocked position.
-    await expect(page.getByText("Location captured")).toBeVisible();
+    // Geolocation resolves from the mocked position; the reporter confirms it.
     await expect(page.getByText("12.9756, 77.6068")).toBeVisible();
+    await confirmLocation(page);
 
     await page.getByRole("button", { name: "Garbage" }).click();
     await expect(page.getByRole("button", { name: "Garbage" })).toHaveAttribute(
@@ -360,6 +375,9 @@ test.describe("full report → track loop", () => {
       "End-to-end test report: garbage piled against the compound wall blocking the footpath.";
     await page.getByLabel("Describe the issue").fill(description);
     await page.getByLabel("Nearest landmark").fill("Near the park gate");
+
+    await page.locator("#photo-gallery").setInputFiles(PHOTO_FIXTURE);
+    await expect(page.getByAltText("The photo you selected")).toBeVisible();
 
     await page.getByRole("button", { name: "Submit report" }).click();
 
@@ -418,7 +436,7 @@ test.describe("full report → track loop", () => {
     const problems = trackPageProblems(page);
 
     await page.goto("/report");
-    await expect(page.getByText("Location captured")).toBeVisible();
+    await confirmLocation(page);
 
     await page.getByRole("button", { name: "Pothole" }).click();
 
@@ -426,9 +444,7 @@ test.describe("full report → track loop", () => {
       "End-to-end test report: photo pipeline check, a pothole with a photo attached.";
     await page.getByLabel("Describe the issue").fill(description);
 
-    await page
-      .locator("#photo-gallery")
-      .setInputFiles("e2e/fixtures/issue-photo.jpg");
+    await page.locator("#photo-gallery").setInputFiles(PHOTO_FIXTURE);
     await expect(page.getByAltText("The photo you selected")).toBeVisible();
 
     await page.getByRole("button", { name: "Submit report" }).click();
@@ -463,8 +479,11 @@ test.describe("full report → track loop", () => {
     page,
   }) => {
     await page.goto("/report");
-    await expect(page.getByText("Location captured")).toBeVisible();
+    await confirmLocation(page);
+    await page.getByRole("button", { name: "Pothole" }).click();
+    await page.locator("#photo-gallery").setInputFiles(PHOTO_FIXTURE);
 
+    // Everything else is valid — only the description is too short.
     await page.getByLabel("Describe the issue").fill("short");
     await page.getByRole("button", { name: "Submit report" }).click();
 
@@ -485,11 +504,11 @@ test.describe("geolocation denied", () => {
     // The invitation, not just the diagnosis: a denied permission has to leave
     // a way forward on screen.
     await expect(page.getByTestId("location-failure")).toContainText(
-      /tap the map to place your report/i,
+      /drag the map to place your report/i,
       { timeout: 20_000 },
     );
     await expect(page.getByTestId("location-failure")).toContainText(
-      /permission is turned off/i,
+      /location is blocked for this browser/i,
     );
 
     // The map opens by itself — the fallback is not another button away.
@@ -505,15 +524,20 @@ test.describe("geolocation denied", () => {
 
     // The map is centred on Bangalore, but nothing has been chosen. Treating
     // that centre as the report's location would file reports at a spot the
-    // reporter never picked.
+    // reporter never picked — so there is no coordinate and nothing to confirm.
     await expect(page.getByTestId("location-coords")).toHaveCount(0);
+    await expect(page.getByTestId("confirm-location")).toHaveCount(0);
 
     await page
       .getByLabel("Describe the issue")
       .fill("A long enough description to pass validation checks.");
-    await page.getByRole("button", { name: "Submit report" }).click();
+    await page.locator("#photo-gallery").setInputFiles(PHOTO_FIXTURE);
 
-    await expect(alerts(page).first()).toContainText(/need your location/i);
+    // Everything else is filled in, but an unconfirmed location keeps submit
+    // disabled — same bar as the photo-required rule.
+    await expect(
+      page.getByRole("button", { name: "Submit report" }),
+    ).toBeDisabled();
     await expect(page).toHaveURL(/\/report$/);
   });
 
@@ -671,10 +695,13 @@ test.describe("location picker", () => {
     await expect(page.getByTestId("location-ward")).toContainText(/^Ward \d+ — /);
     await expect(page.getByTestId("location-coords")).toContainText("12.9756");
 
-    // The report is not held hostage by a nicety.
+    // The report is not held hostage by a nicety: confirm the pin, add a
+    // photo, and submit is reachable with the street name still missing.
+    await confirmLocation(page);
     await page
       .getByLabel("Describe the issue")
       .fill("The geocoder is down and this report must still go through.");
+    await page.locator("#photo-gallery").setInputFiles(PHOTO_FIXTURE);
     await expect(page.getByRole("button", { name: "Submit report" })).toBeEnabled();
   });
 
@@ -826,12 +853,17 @@ test.describe("location picker", () => {
       timeout: 20_000,
     });
 
+    // A point outside the region can't be confirmed, so it never reaches the
+    // form — submit stays disabled however much else is filled in.
+    await expect(page.getByTestId("confirm-location")).toHaveCount(0);
     await page
       .getByLabel("Describe the issue")
       .fill("A long enough description to pass validation checks.");
-    await page.getByRole("button", { name: "Submit report" }).click();
+    await page.locator("#photo-gallery").setInputFiles(PHOTO_FIXTURE);
 
-    await expect(alerts(page).filter({ hasText: /need your location/i })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Submit report" }),
+    ).toBeDisabled();
     await expect(page).toHaveURL(/\/report$/);
   });
 });
@@ -912,20 +944,24 @@ test.describe("leaderboard", () => {
     expect(problems, problems.join("\n")).toEqual([]);
   });
 
-  test("zone and ward tabs ask for a selection before showing a board", async ({
-    page,
-  }) => {
+  test("zone and ward tabs open on a pre-selected board", async ({ page }) => {
     await page.goto("/leaderboard");
 
     await page.getByTestId("leaderboard-tab-zone").click();
     await expect(page.getByTestId("zone-select")).toBeVisible();
-    // Nothing chosen yet, so there is nothing to rank — and saying "pick a
-    // zone" is more useful than showing an empty overall board relabelled.
-    await expect(page.getByText(/pick a zone/i)).toBeVisible();
+    // A zone is chosen by default once the options load, so the board (or its
+    // honest empty state) shows straight away — no "pick a zone" dead end.
+    await expect(page.getByTestId("zone-select")).not.toHaveValue("", {
+      timeout: 15_000,
+    });
+    await expect(page.getByText(/pick a zone/i)).toHaveCount(0);
 
     await page.getByTestId("leaderboard-tab-ward").click();
     await expect(page.getByTestId("ward-select")).toBeVisible();
-    await expect(page.getByText(/pick a ward/i)).toBeVisible();
+    await expect(page.getByTestId("ward-select")).not.toHaveValue("", {
+      timeout: 15_000,
+    });
+    await expect(page.getByText(/pick a ward/i)).toHaveCount(0);
   });
 
   test("pickers are populated from the ward list", async ({ page }) => {
@@ -956,11 +992,10 @@ test.describe("leaderboard", () => {
       .toBeGreaterThan(1);
 
     // Every report this suite creates is at MG_ROAD, which resolves to zone
-    // key "1-Zone1" (corporationId "1", C.V. Raman Nagar) — picking any other
-    // zone guarantees a genuinely empty board regardless of how many reports
-    // the shared e2e test account has filed elsewhere in the suite (Phase 7:
-    // reporting is authenticated, so that account's points are real and
-    // accumulate run over run).
+    // key "1-Zone1" (corporationId "1", C.V. Raman Nagar). The local demo
+    // database may also contain seeded points in other zones, so this checks
+    // that selecting another zone reaches either a populated board or the
+    // honest empty state, without assuming clean seed data.
     const MG_ROAD_ZONE_KEY = "1-Zone1";
     const options = select.locator("option");
     const count = await options.count();
@@ -975,8 +1010,20 @@ test.describe("leaderboard", () => {
     if (!value) throw new Error(`No zone other than ${MG_ROAD_ZONE_KEY} was available to select.`);
     await select.selectOption(value);
 
-    // Empty, because nobody has earned points there — but reached without error.
-    await expect(page.getByText(/no points awarded yet/i)).toBeVisible();
+    await expect
+      .poll(async () => {
+        const empty = await page
+          .getByText(/no points awarded yet/i)
+          .isVisible()
+          .catch(() => false);
+        const populated = await page
+          .getByText(/\d+ citizens/i)
+          .first()
+          .isVisible()
+          .catch(() => false);
+        return empty || populated;
+      })
+      .toBe(true);
   });
 
   test("the leaderboard is marked as the current page in the nav", async ({
@@ -1319,6 +1366,7 @@ test.describe("map", () => {
 
   test("search filters the rail", async ({ page }) => {
     await page.goto("/map");
+    await expect(page.getByText(/\d+ shown/i)).toBeVisible({ timeout: 15_000 });
     await page.getByLabel("Search reports").fill("ZZZZZZZZ");
     await expect(page.getByText(/nothing matches that search/i)).toBeVisible();
   });
@@ -1351,7 +1399,7 @@ test.describe("issue type styling", () => {
       "GARBAGE",
       "SEWAGE",
       "DRAINAGE",
-      "STREETLIGHT",
+      "FOOTPATH",
       "OTHER",
     ].map((issueType, i) => ({
       type: "Feature",
@@ -1384,7 +1432,7 @@ test.describe("issue type styling", () => {
       "Garbage",
       "Sewage",
       "Drainage",
-      "Street light",
+      "Footpath",
       "Other",
     ]) {
       await expect(
@@ -1418,7 +1466,7 @@ test.describe("issue type styling", () => {
           "garbage",
           "sewage",
           "drainage",
-          "streetlight",
+          "footpath",
           "other",
         ].map((id) => m.hasImage(id)),
       };
@@ -1781,7 +1829,7 @@ test.describe("responsive layout", () => {
     const submit = page.getByRole("button", { name: "Submit report" });
     await expect(submit).toBeVisible();
     const box = await submit.boundingBox();
-    // Comfortably tappable — well above the 44px minimum.
+    // Meets the 44px touch-target minimum.
     expect(box!.height).toBeGreaterThanOrEqual(44);
   });
 });

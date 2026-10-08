@@ -1,207 +1,319 @@
+"use client";
+
 import Link from "next/link";
-import type { ComponentProps, ReactNode } from "react";
+import { useState, type ComponentProps, type ReactNode } from "react";
+import { motion, useReducedMotion } from "motion/react";
 
+import { EyeIcon, EyeOffIcon } from "@/components/icons";
 import type { ComplaintStatus } from "@/lib/api";
-import { STATUS_LABELS } from "@/lib/format";
-
-export function cx(...parts: Array<string | false | null | undefined>) {
-  return parts.filter(Boolean).join(" ");
-}
-
-const BUTTON_BASE =
-  "inline-flex items-center justify-center gap-2 rounded-xl font-medium " +
-  "transition-all duration-200 active:scale-[0.98] " +
-  "disabled:pointer-events-none disabled:opacity-50";
-
-const BUTTON_VARIANTS = {
-  primary:
-    "bg-primary text-primary-contrast shadow-sm hover:bg-primary-hover hover:shadow-md",
-  secondary:
-    "border border-border bg-surface text-foreground hover:bg-surface-muted",
-  ghost: "text-muted hover:bg-surface-muted hover:text-foreground",
-} as const;
-
-const BUTTON_SIZES = {
-  sm: "h-9 px-3.5 text-sm",
-  md: "h-11 px-5 text-[0.95rem]",
-  lg: "h-14 px-6 text-base",
-} as const;
-
-type ButtonStyleProps = {
-  variant?: keyof typeof BUTTON_VARIANTS;
-  size?: keyof typeof BUTTON_SIZES;
-};
-
-export function buttonClass({
-  variant = "primary",
-  size = "md",
-}: ButtonStyleProps = {}) {
-  return cx(BUTTON_BASE, BUTTON_VARIANTS[variant], BUTTON_SIZES[size]);
-}
-
-export function Button({
-  variant,
-  size,
-  className,
-  ...props
-}: ComponentProps<"button"> & ButtonStyleProps) {
-  return (
-    <button className={cx(buttonClass({ variant, size }), className)} {...props} />
-  );
-}
-
-export function ButtonLink({
-  variant,
-  size,
-  className,
-  ...props
-}: ComponentProps<typeof Link> & ButtonStyleProps) {
-  return (
-    <Link className={cx(buttonClass({ variant, size }), className)} {...props} />
-  );
-}
+import { useMotionVariants } from "@/lib/motion";
+import { cx, inputClass, StatusPill } from "./ui-styles";
 
 /**
- * Square icon control. Shared by the header's theme and profile buttons so a
- * `<button>` and a `<Link>` sitting next to each other are pixel-identical.
+ * Everything in this file animates, which is why it is a Client Component and
+ * why it carries Motion. The motion-free primitives live in `./ui-styles` —
+ * importing one of those from here (or from a server page) costs nothing.
+ *
+ * Re-exported below so `@/components/ui` remains the single import site for
+ * callers that mix the two.
  */
-export const iconButtonClass =
-  "inline-flex size-9 shrink-0 items-center justify-center rounded-lg " +
-  "text-muted transition-all duration-200 active:scale-95 " +
-  "hover:bg-surface-muted hover:text-foreground sm:size-10";
+export * from "./ui-styles";
 
-export function Card({
+export function Reveal({
   className,
-  ...props
-}: ComponentProps<"div">) {
-  return (
-    <div
-      className={cx(
-        "rounded-2xl border border-border bg-surface shadow-[var(--shadow-card)]",
-        className,
-      )}
-      {...props}
-    />
-  );
-}
-
-const STATUS_STYLES: Record<ComplaintStatus, string> = {
-  REPORTED: "bg-reported/12 text-reported ring-reported/25",
-  IN_PROGRESS: "bg-in-progress/12 text-in-progress ring-in-progress/25",
-  RESOLVED: "bg-resolved/12 text-resolved ring-resolved/25",
-};
-
-export function StatusPill({
-  status,
-  className,
-}: {
-  status: ComplaintStatus;
-  className?: string;
-}) {
-  return (
-    <span
-      className={cx(
-        "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ring-1 ring-inset",
-        STATUS_STYLES[status],
-        className,
-      )}
-    >
-      <span className="size-1.5 rounded-full bg-current" aria-hidden />
-      {STATUS_LABELS[status]}
-    </span>
-  );
-}
-
-/** Inline form error, announced to screen readers as it appears. */
-export function FieldError({ children }: { children?: ReactNode }) {
-  if (!children) return null;
-  return (
-    <p role="alert" className="mt-1.5 text-sm text-primary">
-      {children}
-    </p>
-  );
-}
-
-export function Label({
   children,
-  htmlFor,
-  hint,
+  as = "div",
+  eager = false,
 }: {
+  className?: string;
   children: ReactNode;
-  htmlFor: string;
-  hint?: string;
+  as?: "div" | "section" | "header";
+  eager?: boolean;
 }) {
-  return (
-    <label htmlFor={htmlFor} className="mb-1.5 flex items-baseline gap-2">
-      <span className="text-sm font-medium">{children}</span>
-      {hint && <span className="text-xs text-muted">{hint}</span>}
-    </label>
-  );
-}
+  const { fadeInUp } = useMotionVariants();
+  const Component =
+    as === "section" ? motion.section : as === "header" ? motion.header : motion.div;
 
-export const inputClass =
-  "w-full rounded-xl border border-border bg-surface px-3.5 py-2.5 text-[0.95rem] " +
-  "transition-colors duration-150 placeholder:text-muted/70 " +
-  "focus:border-primary focus:outline-none focus:ring-4 focus:ring-[var(--ring)] " +
-  "aria-[invalid=true]:border-primary";
-
-export function Spinner({ className }: { className?: string }) {
   return (
-    <svg
-      className={cx("size-4 animate-spin", className)}
-      viewBox="0 0 24 24"
-      fill="none"
-      aria-hidden
+    <Component
+      variants={fadeInUp}
+      initial={eager ? "show" : "hidden"}
+      whileInView="show"
+      viewport={{ once: true, margin: "-80px" }}
+      className={className}
     >
-      <circle
-        cx="12"
-        cy="12"
-        r="10"
-        stroke="currentColor"
-        strokeWidth="3"
-        className="opacity-25"
-      />
-      <path
-        d="M12 2a10 10 0 0 1 10 10"
-        stroke="currentColor"
-        strokeWidth="3"
-        strokeLinecap="round"
-      />
-    </svg>
+      {children}
+    </Component>
   );
 }
 
-export function Skeleton({ className }: { className?: string }) {
-  return <div className={cx("skeleton rounded-lg", className)} />;
+export function RevealGroup({
+  className,
+  children,
+  as = "div",
+}: {
+  className?: string;
+  children: ReactNode;
+  as?: "div" | "section";
+}) {
+  const { staggerContainer } = useMotionVariants();
+  const Component = as === "section" ? motion.section : motion.div;
+
+  return (
+    <Component
+      variants={staggerContainer}
+      initial="hidden"
+      whileInView="show"
+      viewport={{ once: true, margin: "-80px" }}
+      className={className}
+    >
+      {children}
+    </Component>
+  );
 }
 
 /**
- * Empty states carry real weight here: with no seeded data the app is empty
- * until citizens use it, so these are a primary screen, not a fallback.
+ * A single item inside a `RevealGroup` — fades and rises in on its parent's
+ * stagger schedule. Use it to wrap non-motion children (a plain `<Link>`, a
+ * card) so they join the sequence without each needing their own motion node.
  */
-export function EmptyState({
+export function RevealItem({
+  className,
+  children,
+}: {
+  className?: string;
+  children: ReactNode;
+}) {
+  const { fadeInUp } = useMotionVariants();
+  return (
+    <motion.div variants={fadeInUp} className={className}>
+      {children}
+    </motion.div>
+  );
+}
+
+type Tone = "primary" | "secondary";
+
+function toneClasses(tone: Tone) {
+  return tone === "secondary"
+    ? {
+        icon: "bg-secondary-soft text-secondary ring-secondary/20",
+        link: "text-secondary",
+        border: "hover:border-secondary/35",
+      }
+    : {
+        icon: "bg-primary-soft text-primary ring-primary/20",
+        link: "text-primary",
+        border: "hover:border-primary/35",
+      };
+}
+
+export function FeatureCard({
   icon,
   title,
   description,
-  action,
+  href,
+  tone = "primary",
+  cta = "Open",
+  className,
 }: {
-  icon?: ReactNode;
+  icon: ReactNode;
   title: string;
   description: string;
-  action?: ReactNode;
+  href?: string;
+  tone?: Tone;
+  cta?: string;
+  className?: string;
 }) {
-  return (
-    <div className="animate-fade flex flex-col items-center px-6 py-14 text-center">
-      {icon && (
-        <div className="mb-4 flex size-12 items-center justify-center rounded-2xl bg-primary-soft text-primary">
-          {icon}
-        </div>
-      )}
-      <h3 className="text-base font-semibold">{title}</h3>
-      <p className="mt-1.5 max-w-sm text-sm leading-relaxed text-muted">
+  const { fadeInUp } = useMotionVariants();
+  const reduce = useReducedMotion();
+  const toneClass = toneClasses(tone);
+  const content = (
+    <>
+      <span
+        className={cx(
+          "flex size-10 shrink-0 items-center justify-center rounded-xl ring-1 ring-inset",
+          toneClass.icon,
+        )}
+      >
+        {icon}
+      </span>
+      <span className="mt-4 block text-base font-semibold tracking-tight sm:text-lg">
+        {title}
+      </span>
+      <span className="mt-1.5 block text-sm leading-relaxed text-muted">
         {description}
+      </span>
+      {href && (
+        <span
+          className={cx(
+            "mt-4 inline-flex items-center gap-1.5 text-sm font-semibold",
+            toneClass.link,
+          )}
+        >
+          {cta}
+          <span aria-hidden>{"->"}</span>
+        </span>
+      )}
+    </>
+  );
+
+  const classes = cx(
+    "block h-full rounded-2xl border border-border bg-surface p-4 shadow-[var(--shadow-card)] transition-colors duration-200 sm:p-5",
+    toneClass.border,
+    className,
+  );
+
+  if (href) {
+    return (
+      <motion.div
+        variants={fadeInUp}
+        whileHover={reduce ? undefined : { y: -4 }}
+        whileTap={reduce ? undefined : { scale: 0.99 }}
+      >
+        <Link href={href} className={classes}>
+          {content}
+        </Link>
+      </motion.div>
+    );
+  }
+
+  return (
+    <motion.div
+      variants={fadeInUp}
+      whileHover={reduce ? undefined : { y: -3 }}
+      className={classes}
+    >
+      {content}
+    </motion.div>
+  );
+}
+
+export function StatTile({
+  label,
+  value,
+  icon,
+  tone = "primary",
+  className,
+}: {
+  label: string;
+  value: number | string;
+  icon: ReactNode;
+  tone?: Tone;
+  className?: string;
+}) {
+  const { fadeInUp } = useMotionVariants();
+  const reduce = useReducedMotion();
+  const toneClass = toneClasses(tone);
+  const displayValue =
+    typeof value === "number" ? value.toLocaleString("en-IN") : value;
+
+  return (
+    <motion.div
+      variants={fadeInUp}
+      whileHover={reduce ? undefined : { y: -3 }}
+      whileTap={reduce ? undefined : { scale: 0.99 }}
+      className={cx(
+        "min-h-30 rounded-2xl border border-border bg-surface p-4 shadow-[var(--shadow-card)] sm:p-5",
+        toneClass.border,
+        className,
+      )}
+    >
+      <div
+        className={cx(
+          "flex size-10 items-center justify-center rounded-xl ring-1 ring-inset",
+          toneClass.icon,
+        )}
+      >
+        {icon}
+      </div>
+      <p className="mt-4 text-3xl font-semibold tracking-tight sm:text-4xl">
+        {displayValue}
       </p>
-      {action && <div className="mt-6">{action}</div>}
+      <p className="mt-1 text-sm font-medium text-muted">{label}</p>
+    </motion.div>
+  );
+}
+
+export function StoryStep({
+  index,
+  label,
+  status,
+  photoUrl,
+  caption,
+}: {
+  index: number;
+  label: string;
+  status: ComplaintStatus;
+  photoUrl?: string | null;
+  caption: string;
+}) {
+  const { fadeInUp } = useMotionVariants();
+
+  return (
+    <motion.article
+      variants={fadeInUp}
+      className="overflow-hidden rounded-2xl border border-border bg-surface shadow-[var(--shadow-card)]"
+    >
+      <div className="relative aspect-[4/3] bg-surface-muted">
+        {photoUrl ? (
+          // Seed/demo uploads are served by the backend through the existing rewrite.
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={photoUrl}
+            alt=""
+            className="h-full w-full object-cover"
+            loading="lazy"
+          />
+        ) : (
+          <div className="flex h-full items-center justify-center bg-[linear-gradient(135deg,var(--primary-soft),var(--secondary-soft))]">
+            <span className="flex size-14 items-center justify-center rounded-2xl bg-surface/80 text-xl font-semibold text-primary shadow-[var(--shadow-card)]">
+              {index}
+            </span>
+          </div>
+        )}
+        <div className="absolute left-3 top-3 rounded-full bg-surface/90 px-2.5 py-1 text-xs font-semibold shadow-[var(--shadow-card)] backdrop-blur">
+          Step {index}
+        </div>
+      </div>
+      <div className="p-4 sm:p-5">
+        <div className="flex items-center justify-between gap-3">
+          <h3 className="font-semibold tracking-tight">{label}</h3>
+          <StatusPill status={status} />
+        </div>
+        <p className="mt-2 text-sm leading-relaxed text-muted">{caption}</p>
+      </div>
+    </motion.article>
+  );
+}
+
+export function PasswordInput({
+  className,
+  disabled,
+  ...props
+}: Omit<ComponentProps<"input">, "type">) {
+  const [visible, setVisible] = useState(false);
+  const Icon = visible ? EyeOffIcon : EyeIcon;
+
+  return (
+    <div className="relative">
+      <input
+        {...props}
+        type={visible ? "text" : "password"}
+        disabled={disabled}
+        className={cx(inputClass, "pr-12", className)}
+      />
+      <button
+        type="button"
+        disabled={disabled}
+        aria-label={visible ? "Hide password" : "Show password"}
+        aria-pressed={visible}
+        onClick={() => setVisible((current) => !current)}
+        className="absolute right-2 top-1/2 inline-flex size-8 -translate-y-1/2 items-center justify-center rounded-lg text-muted transition-colors hover:bg-surface-muted hover:text-foreground focus:outline-none focus:ring-4 focus:ring-[var(--ring)] disabled:pointer-events-none disabled:opacity-50"
+      >
+        <Icon className="size-4" />
+      </button>
     </div>
   );
 }
+

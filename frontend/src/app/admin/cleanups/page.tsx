@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import {
   fetchPendingCleanups,
@@ -9,13 +9,14 @@ import {
   type AdminCleanupSummary,
 } from "@/lib/admin";
 import { useAuth } from "@/lib/auth";
+import { authHref } from "@/lib/authRedirect";
 import { formatDateTime } from "@/lib/format";
-import { Button, ButtonLink, Card, EmptyState, Skeleton, Spinner } from "@/components/ui";
+import { Button, ButtonLink, Card, EmptyState, Skeleton, Spinner } from "@/components/ui-styles";
 import { CheckIcon, InboxIcon, LockIcon } from "@/components/icons";
 
 /**
  * Manual verification queue (roadmap Phase 5, Phase 7 auth). Not linked from
- * the site nav for anyone but a logged-in admin (see profile page) — a
+ * the site nav for anyone but a logged-in admin (see profile page) - a
  * logged-out or non-admin visitor gets a plain "not for you" screen rather
  * than a login prompt disguised as an error, since the backend's own 401/403
  * already do the real gating.
@@ -47,7 +48,7 @@ export default function AdminCleanupsPage() {
             This page is only for verified administrator accounts.
           </p>
           <ButtonLink
-            href={`/login?next=${encodeURIComponent("/admin/cleanups")}`}
+            href={authHref("/login", "/admin/cleanups")}
             className="mt-5"
           >
             Log in
@@ -79,7 +80,7 @@ function PendingQueue() {
   const [error, setError] = useState<string | null>(null);
   const [actingOn, setActingOn] = useState<string | null>(null);
 
-  async function load() {
+  const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
@@ -91,11 +92,11 @@ function PendingQueue() {
     } finally {
       setLoading(false);
     }
-  }
+  }, []);
 
   useEffect(() => {
-    load();
-  }, []);
+    void Promise.resolve().then(load);
+  }, [load]);
 
   async function act(cleanupId: string, action: "verify" | "reject") {
     setActingOn(cleanupId);
@@ -114,8 +115,7 @@ function PendingQueue() {
     <div className="container-page max-w-3xl py-6 sm:py-10">
       <h1 className="text-2xl font-semibold tracking-tight">Cleanup verification</h1>
       <p className="mt-1.5 text-sm text-muted">
-        No image classifier exists yet (Phase 3) — every proof here is checked by a human against
-        the original report before points are awarded.
+        Review submitted cleanup proof against the original report before points are awarded.
       </p>
 
       {loading && (
@@ -165,7 +165,7 @@ function PendingQueue() {
                     <p>
                       Participants:{" "}
                       {c.participantCount != null && `${c.participantCount}`}
-                      {c.participantCount != null && c.participantNames && " — "}
+                      {c.participantCount != null && c.participantNames && " - "}
                       {c.participantNames}
                     </p>
                   )}

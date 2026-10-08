@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import type { MouseEvent } from "react";
 
-import { CameraIcon, MapIcon, SearchIcon, TrophyIcon } from "./icons";
-import { cx } from "./ui";
+import { CameraIcon, CrosshairIcon, MapIcon, SearchIcon, TrophyIcon } from "./icons";
+import { cx } from "./ui-styles";
 
 /**
  * Two distinct visual languages, deliberately kept apart:
@@ -31,6 +32,7 @@ type NavItem = {
 /** Every route link except the primary action, in reading order. */
 const TABS: NavItem[] = [
   { href: "/map", label: "Map", icon: MapIcon },
+  { href: "/outcomes", label: "Outcomes", icon: CrosshairIcon },
   { href: "/leaderboard", label: "Leaderboard", icon: TrophyIcon },
   { href: "/track", label: "Track", icon: SearchIcon },
 ];
@@ -61,6 +63,37 @@ function useActiveHref() {
   const pathname = usePathname();
   return (href: string) =>
     pathname === href || pathname.startsWith(`${href}/`);
+}
+
+export function BrandLink() {
+  const pathname = usePathname();
+
+  function handleClick(event: MouseEvent<HTMLAnchorElement>) {
+    if (pathname !== "/") {
+      return;
+    }
+
+    event.preventDefault();
+    window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+  }
+
+  return (
+    <Link
+      href="/"
+      onClick={handleClick}
+      className="flex items-center gap-2.5 font-semibold tracking-tight transition-opacity hover:opacity-80"
+    >
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src="/spotix-mark.svg"
+        alt=""
+        width={32}
+        height={32}
+        className="size-7 sm:size-8"
+      />
+      <span className="sm:text-lg">Spotix</span>
+    </Link>
+  );
 }
 
 /** Desktop: inline links with an underline under the current one. */

@@ -1,17 +1,26 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
   ApiError,
+  classifyPhoto,
   createComplaint,
-  uploadComplaintPhoto,
   type IssueType,
 } from "@/lib/api";
+import { authHref } from "@/lib/authRedirect";
 import { useAuth } from "@/lib/auth";
-import { peekPlace } from "@/lib/geo";
 import { ISSUE_LABELS } from "@/lib/format";
+import { peekPlace } from "@/lib/geo";
+import { revalidateReports } from "@/lib/revalidate";
+import {
+  clearReportDraft,
+  loadReportDraft,
+  REPORT_DRAFT_NEXT,
+  saveReportDraft,
+  type ReportDraft,
+} from "@/lib/reportDraft";
 import { AlertIcon, CheckIcon } from "./icons";
 import { LocationPicker, type Coords } from "./LocationPicker";
 import { PhotoPicker } from "./PhotoPicker";
@@ -21,16 +30,15 @@ import {
   FieldError,
   inputClass,
   Label,
-  Skeleton,
   Spinner,
-} from "./ui";
+} from "./ui-styles";
 
 const ISSUE_ORDER: IssueType[] = [
   "POTHOLE",
   "GARBAGE",
   "SEWAGE",
   "DRAINAGE",
-  "STREETLIGHT",
+  "FOOTPATH",
   "OTHER",
 ];
 
@@ -39,50 +47,146 @@ const MAX_DESCRIPTION = 2000;
 
 type Submitting =
   | { phase: "idle" }
-  | { phase: "creating" }
-  | { phase: "uploading" };
+  | { phase: "creating" };
 
-/**
- * Submitting a report is authenticated only (Phase 7 — see
- * docs/AuthDesign.md): no anonymous tier, so identity is whatever account
- * the caller's session resolves to on the backend, not a typed name/phone.
- * A logged-out visitor is redirected to log in and sent straight back here.
- */
 export function ReportForm() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { user, loading: authLoading } = useAuth();
+  const resumeDraft = searchParams.get("resumeDraft") === "1";
 
-  const [issueType, setIssueType] = useState<IssueType>("POTHOLE");
+  const [issueType, setIssueType] = useState<IssueType | null>(null);
   const [description, setDescription] = useState("");
   const [addressText, setAddressText] = useState("");
   const [coords, setCoords] = useState<Coords | null>(null);
+  const [locationPickerKey, setLocationPickerKey] = useState(0);
   const [photo, setPhoto] = useState<File | null>(null);
+  const [aiStatus, setAiStatus] = useState<"idle" | "analyzing" | "done" | "error">("idle");
+  const [aiMsg, setAiMsg] = useState<string | null>(null);
 
   const [submitting, setSubmitting] = useState<Submitting>({ phase: "idle" });
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const errorRef = useRef<HTMLDivElement>(null);
+  const resumeAttemptedRef = useRef(false);
 
   const busy = submitting.phase !== "idle";
 
-  useEffect(() => {
-    if (!authLoading && !user) {
-      router.replace(`/login?next=${encodeURIComponent("/report")}`);
-    }
-  }, [authLoading, user, router]);
+  function currentDraft() {
+    return {
+      issueType,
+      description,
+      addressText,
+      coords,
+      photo,
+    };
+  }
 
-  function validate() {
+  function applyDraft(draft: ReportDraft) {
+    setIssueType(draft.issueType);
+    setDescription(draft.description);
+    setAddressText(draft.addressText);
+    setCoords(draft.coords);
+    setLocationPickerKey((key) => key + 1);
+    setPhoto(draft.photo);
+  }
+
+  function validate(
+    draft: Pick<ReportDraft, "description" | "coords" | "photo"> & {
+      issueType: IssueType | null;
+    },
+  ) {
     const errors: Record<string, string> = {};
-    const trimmed = description.trim();
+    if (!draft.issueType) {
+      errors.issueType = "Select the kind of issue you're reporting.";
+    }
+    if (!draft.photo) {
+      errors.photo = "A photo is required to report an issue.";
+    }
+    const trimmed = draft.description.trim();
     if (trimmed.length < MIN_DESCRIPTION) {
       errors.description = `Please add at least ${MIN_DESCRIPTION} characters so the issue is clear.`;
     } else if (trimmed.length > MAX_DESCRIPTION) {
       errors.description = `That's longer than ${MAX_DESCRIPTION} characters.`;
     }
-    if (!coords) {
+    if (!draft.coords) {
       errors.location = "We need your location to place this report on the map.";
     }
     return errors;
+  }
+
+  const submitDraft = useCallback(
+    async (draft: Omit<ReportDraft, "savedAt">) => {
+      if (!draft.coords || !draft.photo) return;
+
+      try {
+        setSubmitting({ phase: "creating" });
+        const geocoded = peekPlace(draft.coords.latitude, draft.coords.longitude);
+        // Report and photo are created in one request — a report without an
+        // image is rejected by the backend (and the database), so there is no
+        // half-submitted state to recover from.
+        const created = await createComplaint(
+          {
+            description: draft.description.trim(),
+            issueType: draft.issueType,
+            latitude: draft.coords.latitude,
+            longitude: draft.coords.longitude,
+            addressText: draft.addressText.trim() || undefined,
+            geocodedAddress: geocoded?.label || undefined,
+          },
+          draft.photo,
+        );
+
+        await clearReportDraft();
+        // Drop the cached report reads before navigating, so the map, the home
+        // page counters and the recent list all show this report the moment
+        // the citizen goes looking for it. Never fatal: the report is already
+        // filed, and a failure here only means the counters lag a minute.
+        await revalidateReports().catch(() => {});
+        router.push(`/report/submitted/${created.trackingId}`);
+      } catch (err) {
+        setSubmitting({ phase: "idle" });
+        if (err instanceof ApiError) {
+          setFieldErrors(err.fieldErrors);
+          setFormError(err.message);
+        } else {
+          setFormError("Something went wrong. Please try again.");
+        }
+        errorRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+    },
+    [router],
+  );
+
+  useEffect(() => {
+    if (!resumeDraft || authLoading || resumeAttemptedRef.current) return;
+    resumeAttemptedRef.current = true;
+
+    loadReportDraft().then((draft) => {
+      if (!draft) return;
+      applyDraft(draft);
+      if (user) {
+        setFormError("Submitting your saved report...");
+        void submitDraft(draft);
+      }
+    });
+  }, [authLoading, resumeDraft, submitDraft, user]);
+
+  async function handleAiFill() {
+    if (!photo) return;
+
+    setAiMsg(null);
+    setAiStatus("analyzing");
+
+    try {
+      const result = await classifyPhoto(photo);
+      setIssueType(result.issueType);
+      setDescription(result.description);
+      setAiStatus("done");
+    } catch {
+      setAiStatus("error");
+      setAiMsg("Couldn't analyze the photo - please fill it in manually.");
+    }
   }
 
   async function handleSubmit(event: React.FormEvent) {
@@ -90,73 +194,31 @@ export function ReportForm() {
     if (busy) return;
 
     setFormError(null);
-    const errors = validate();
+    const current = currentDraft();
+    const errors = validate(current);
     setFieldErrors(errors);
     if (Object.keys(errors).length > 0) {
       errorRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
       return;
     }
-    if (!coords) return; // validate() guarantees this; keeps TypeScript happy.
+    if (!current.coords || !current.issueType) return;
+    const draft = { ...current, coords: current.coords, issueType: current.issueType };
 
-    try {
-      setSubmitting({ phase: "creating" });
-      // The picker already reverse-geocoded this point for display; reusing
-      // that cached result here (rather than the backend making its own
-      // Nominatim call) is what lets the fallback be free of both latency and
-      // a race against geocoding still being in flight. `peekPlace` returns
-      // `undefined` if it never resolved — the backend's ward/zone fallback
-      // covers that case.
-      const geocoded = peekPlace(coords.latitude, coords.longitude);
-      const created = await createComplaint({
-        description: description.trim(),
-        issueType,
-        latitude: coords.latitude,
-        longitude: coords.longitude,
-        addressText: addressText.trim() || undefined,
-        geocodedAddress: geocoded?.label || undefined,
-      });
-
-      // The report exists now. A failed photo upload must not lose it, so the
-      // user still gets their tracking ID either way.
-      if (photo) {
-        setSubmitting({ phase: "uploading" });
-        try {
-          await uploadComplaintPhoto(created.trackingId, photo);
-        } catch {
-          router.push(
-            `/report/submitted/${created.trackingId}?photo=failed`,
-          );
-          return;
-        }
-      }
-
-      router.push(`/report/submitted/${created.trackingId}`);
-    } catch (err) {
-      setSubmitting({ phase: "idle" });
-      if (err instanceof ApiError) {
-        setFieldErrors(err.fieldErrors);
-        setFormError(err.message);
-      } else {
-        setFormError("Something went wrong. Please try again.");
-      }
-      errorRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    if (authLoading) {
+      setFormError("Checking your session. Try again in a moment.");
+      return;
     }
+
+    if (!user) {
+      await saveReportDraft(draft);
+      router.push(authHref("/login", REPORT_DRAFT_NEXT));
+      return;
+    }
+
+    await submitDraft(draft);
   }
 
   const remaining = MAX_DESCRIPTION - description.length;
-
-  if (authLoading) {
-    return (
-      <div className="space-y-4">
-        <Skeleton className="h-11 w-full" />
-        <Skeleton className="h-40 w-full" />
-        <Skeleton className="h-11 w-full" />
-      </div>
-    );
-  }
-
-  // Redirecting via the effect above — render nothing rather than the form.
-  if (!user) return null;
 
   return (
     <form onSubmit={handleSubmit} noValidate className="stagger space-y-7">
@@ -188,9 +250,6 @@ export function ReportForm() {
                 onClick={() => setIssueType(type)}
                 aria-pressed={selected}
                 className={cx(
-                  // min-h-14 keeps every tile a comfortable thumb target; the
-                  // selected tile is filled rather than tinted so the choice is
-                  // unambiguous on a phone screen in daylight.
                   "flex min-h-14 items-center justify-center gap-2 rounded-xl border-2 px-3 py-3",
                   "text-sm font-medium transition-all duration-200 active:scale-[0.97]",
                   selected
@@ -204,16 +263,70 @@ export function ReportForm() {
             );
           })}
         </div>
+        <FieldError>{fieldErrors.issueType}</FieldError>
       </fieldset>
 
       <div>
-        <span className="mb-1.5 block text-sm font-medium">Photo</span>
-        <PhotoPicker onChange={setPhoto} disabled={busy} />
+        <span className="mb-1.5 block text-sm font-medium">
+          Photo <span className="text-muted">required</span>
+        </span>
+        <div className="[&_.mt-2.text-center]:hidden">
+          <PhotoPicker onChange={setPhoto} disabled={busy} />
+        </div>
+        <FieldError>{fieldErrors.photo}</FieldError>
+        <div className="mt-4">
+          <Button
+            type="button"
+            onClick={handleAiFill}
+            disabled={busy || !photo || aiStatus === "analyzing"}
+            size="lg"
+            className={cx(
+              "w-full sm:w-auto",
+              photo &&
+                "bg-gradient-to-r from-primary to-secondary text-white shadow-[var(--shadow-lift)] hover:brightness-105",
+            )}
+          >
+            {aiStatus === "analyzing" ? (
+              <>
+                <Spinner />
+                Reading the photo&hellip;
+              </>
+            ) : aiStatus === "done" ? (
+              <>
+                <CheckIcon className="size-5" />
+                Filled
+              </>
+            ) : (
+              <>
+                <SparkleIcon className="size-5" />
+                Fill with AI
+              </>
+            )}
+          </Button>
+
+          <div className="mt-2 min-h-[1.125rem] text-xs leading-tight">
+            {!photo ? (
+              <p className="text-muted">Add a photo first</p>
+            ) : aiStatus === "done" ? (
+              <p className="font-medium text-secondary">
+                Fields filled from your photo &mdash; edit anything below.
+              </p>
+            ) : aiStatus === "error" && aiMsg ? (
+              <p className="text-primary">{aiMsg}</p>
+            ) : null}
+          </div>
+
+          <p className="mt-1 text-xs text-muted">Powered by OpenAI</p>
+        </div>
       </div>
 
       <div>
         <span className="mb-1.5 block text-sm font-medium">Location</span>
-        <LocationPicker value={coords} onChange={setCoords} />
+        <LocationPicker
+          key={locationPickerKey}
+          value={coords}
+          onChange={setCoords}
+        />
         <FieldError>{fieldErrors.location}</FieldError>
       </div>
 
@@ -263,21 +376,33 @@ export function ReportForm() {
         />
       </div>
 
-      <div className="sticky bottom-0 -mx-4 border-t border-border bg-background/90 px-4 py-3 backdrop-blur-md sm:static sm:mx-0 sm:border-0 sm:bg-transparent sm:p-0 sm:backdrop-blur-none">
+      <div className="border-t border-border pt-5">
         <Button
           type="submit"
-          size="lg"
-          disabled={busy}
+          size="md"
+          disabled={busy || !photo || !coords}
           className="w-full"
         >
           {busy && <Spinner />}
           {submitting.phase === "creating"
-            ? "Submitting…"
-            : submitting.phase === "uploading"
-              ? "Uploading photo…"
-              : "Submit report"}
+            ? "Submitting..."
+            : user
+              ? "Submit report"
+              : "Continue to submit"}
         </Button>
       </div>
     </form>
+  );
+}
+
+function SparkleIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden className={className}>
+      <path d="M12 2.5l1.9 5.1a3 3 0 0 0 1.8 1.8L20.5 11l-4.8 1.8a3 3 0 0 0-1.8 1.8L12 19.5l-1.9-4.9a3 3 0 0 0-1.8-1.8L3.5 11l4.8-1.6a3 3 0 0 0 1.8-1.8L12 2.5z" />
+      <path
+        d="M18.5 14.5l.7 1.9 1.9.7-1.9.7-.7 1.9-.7-1.9-1.9-.7 1.9-.7.7-1.9z"
+        opacity="0.65"
+      />
+    </svg>
   );
 }

@@ -1,41 +1,35 @@
 import type { Metadata, Viewport } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
 import Link from "next/link";
 
-import { BottomNav, TopNav } from "@/components/SiteNav";
+import { InlineScript } from "@/components/InlineScript";
+import { BottomNav, BrandLink, TopNav } from "@/components/SiteNav";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { UserIcon } from "@/components/icons";
-import { iconButtonClass } from "@/components/ui";
+import { iconButtonClass } from "@/components/ui-styles";
 import { AuthProvider } from "@/lib/auth";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";
 import "./globals.css";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
-});
-
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
-});
-
 export const metadata: Metadata = {
   title: {
-    default: "UGIS — Report civic issues in Bangalore",
-    template: "%s · UGIS",
+    default: "Spotix — Report civic issues in Bengaluru",
+    template: "%s · Spotix",
   },
   description:
-    "Photograph a pothole, garbage pile, or broken street light, submit it with your location, and track it to resolution.",
-  applicationName: "UGIS",
-  appleWebApp: { capable: true, title: "UGIS", statusBarStyle: "default" },
+    "Photograph a pothole, garbage pile, or broken footpath, submit it with your location, and track it to resolution.",
+  applicationName: "Spotix",
+  icons: {
+    icon: [{ url: "/spotix-mark.svg", type: "image/svg+xml" }],
+    apple: [{ url: "/spotix-mark.svg" }],
+  },
+  appleWebApp: { capable: true, title: "Spotix", statusBarStyle: "default" },
   formatDetection: { telephone: false },
 };
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#fafaf9" },
-    { media: "(prefers-color-scheme: dark)", color: "#0b0a09" },
+    { media: "(prefers-color-scheme: light)", color: "#faf8f5" },
+    { media: "(prefers-color-scheme: dark)", color: "#100e0c" },
   ],
   width: "device-width",
   initialScale: 1,
@@ -49,11 +43,14 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+      className="h-full antialiased"
       // The inline script below sets data-theme before paint; React must not
       // treat that as a hydration mismatch.
       suppressHydrationWarning
     >
+      <head>
+        <InlineScript html={THEME_INIT_SCRIPT} />
+      </head>
       <body
         className={
           "flex min-h-full flex-col bg-background text-foreground " +
@@ -81,25 +78,13 @@ export default function RootLayout({
           never sees a flash of dark (or the reverse). Must stay inline and
           synchronous — next/script defers, which would reintroduce the flash.
         */}
-        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
         <AuthProvider>
           <header className="sticky top-0 z-30 border-b border-border bg-background/80 backdrop-blur-md">
             <nav
               aria-label="Site"
               className="container-page flex h-14 items-center justify-between sm:h-16"
             >
-              <Link
-                href="/"
-                className="flex items-center gap-2.5 font-semibold tracking-tight transition-opacity hover:opacity-80"
-              >
-                <span
-                  className="flex size-7 items-center justify-center rounded-lg bg-primary text-[0.7rem] font-bold text-primary-contrast sm:size-8 sm:text-xs"
-                  aria-hidden
-                >
-                  U
-                </span>
-                <span className="sm:text-lg">UGIS</span>
-              </Link>
+              <BrandLink />
               <div className="flex items-center gap-1 sm:gap-1.5">
                 <TopNav />
 
@@ -126,9 +111,28 @@ export default function RootLayout({
 
           <footer className="border-t border-border">
             <div className="container-page py-6 text-center text-xs text-muted">
+              <nav
+                aria-label="Footer"
+                className="mb-3 flex flex-wrap justify-center gap-x-4 gap-y-2 font-medium"
+              >
+                <Link href="/about" className="hover:text-foreground">
+                  About
+                </Link>
+                <Link href="/faq" className="hover:text-foreground">
+                  FAQ
+                </Link>
+                <Link href="/roadmap" className="hover:text-foreground">
+                  Roadmap
+                </Link>
+              </nav>
               <p>
-                UGIS — citizen-led civic reporting for Bangalore. Built with
-                OpenStreetMap data.
+                Spotix — Spot it. Fix it. Citizen-led civic reporting,
+                starting with Bengaluru. Built with OpenStreetMap data.
+              </p>
+              <p className="mt-1.5">
+                Independent hackathon prototype — not affiliated with or
+                endorsed by any government body. All data is synthetic, for
+                demonstration.
               </p>
             </div>
           </footer>

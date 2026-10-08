@@ -1,14 +1,20 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { cache } from "react";
+import { Suspense, cache } from "react";
 
 import { BackButton } from "@/components/BackButton";
 import { CleanupCard } from "@/components/CleanupCard";
 import { StatusTimeline } from "@/components/StatusTimeline";
 import { PinIcon } from "@/components/icons";
-import { Card, StatusPill } from "@/components/ui";
-import { ApiError, getCleanup, getComplaint, photoUrl } from "@/lib/api";
+import { Card, Skeleton, StatusPill } from "@/components/ui-styles";
+import {
+  ApiError,
+  getCleanup,
+  getComplaint,
+  photoUrl,
+  type Complaint,
+} from "@/lib/api";
 import {
   ISSUE_LABELS,
   formatCoords,
@@ -17,8 +23,27 @@ import {
   normaliseTrackingId,
 } from "@/lib/format";
 
-type PageProps = { params: Promise<{ trackingId: string }> };
+type PageProps = {
+  params: Promise<{ trackingId: string }>;
+  searchParams: Promise<{ joinCleanup?: string }>;
+};
 
+/**
+ * Deliberately no `loading.tsx` in this segment.
+ *
+ * A `loading.tsx` would make report links paint instantly — the router
+ * prefetches it, so the navigation commits before the lookup finishes. It also
+ * silently breaks the status code: the fallback starts streaming, which
+ * commits a 200, and the `notFound()` below can then only swap the UI. A
+ * missing report would answer 200 with not-found markup, which is the exact
+ * bug the note on `loadReport` describes.
+ *
+ * Measured both ways: with the skeleton, a nonexistent code returned 200;
+ * without it, 404 — and the click still costs ~0.3-0.6s rather than the ~1.5s
+ * it did before, because the cleanup read now runs in parallel behind its own
+ * boundary and the report read is cached. Correct status, nearly all of the
+ * speed. Re-adding `loading.tsx` here trades the first away for the rest.
+ */
 /**
  * `cache` dedupes this across `generateMetadata` and the page body, so the
  * lookup happens once per request despite being awaited twice.
@@ -59,9 +84,8 @@ export async function generateMetadata({
   };
 }
 
-export default async function TrackDetailPage({ params }: PageProps) {
+export default async function TrackDetailPage({ params, searchParams }: PageProps) {
   const report = await resolve(params);
-  const cleanup = await getCleanup(report.trackingId);
 
   return (
     <div className="container-page max-w-3xl py-6 sm:py-10 lg:py-14">
@@ -139,12 +163,43 @@ export default async function TrackDetailPage({ params }: PageProps) {
           />
         </Card>
 
-        <CleanupCard
-          trackingId={report.trackingId}
-          complaintStatus={report.status}
-          initial={cleanup}
-        />
+        {/*
+          A second backend round trip, and the last thing on the page. Behind
+          its own boundary so the report itself — code, photo, issue, location
+          and progress — paints without waiting on the cleanup lookup.
+        */}
+        <Suspense fallback={<Skeleton className="h-44 rounded-2xl" />}>
+          <CleanupSection
+            trackingId={report.trackingId}
+            complaintStatus={report.status}
+            searchParams={searchParams}
+          />
+        </Suspense>
       </div>
     </div>
+  );
+}
+
+async function CleanupSection({
+  trackingId,
+  complaintStatus,
+  searchParams,
+}: {
+  trackingId: string;
+  complaintStatus: Complaint["status"];
+  searchParams: PageProps["searchParams"];
+}) {
+  const [cleanup, { joinCleanup }] = await Promise.all([
+    getCleanup(trackingId),
+    searchParams,
+  ]);
+
+  return (
+    <CleanupCard
+      trackingId={trackingId}
+      complaintStatus={complaintStatus}
+      initial={cleanup}
+      initialJoinCleanup={joinCleanup === "1"}
+    />
   );
 }

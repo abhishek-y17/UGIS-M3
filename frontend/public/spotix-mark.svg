@@ -1,0 +1,19 @@
+<svg width="512" height="512" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Spotix">
+  <defs>
+    <linearGradient id="spotixPin" x1="128" y1="64" x2="384" y2="440" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#f4603f"/>
+      <stop offset="0.42" stop-color="#dc4227"/>
+      <stop offset="1" stop-color="#0d9488"/>
+    </linearGradient>
+    <linearGradient id="spotixCore" x1="176" y1="150" x2="336" y2="300" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#f4f2ee"/>
+    </linearGradient>
+  </defs>
+  <!-- Location pin -->
+  <path d="M256 40C154 40 72 121 72 222c0 78 58 158 156 236a38 38 0 0 0 56 0c98-78 156-158 156-236C440 121 358 40 256 40Z" fill="url(#spotixPin)"/>
+  <!-- Inner disc (the 'spot') -->
+  <circle cx="256" cy="220" r="96" fill="url(#spotixCore)"/>
+  <!-- Check = 'fix it', drawn in teal -->
+  <path d="M212 222l30 30 60-64" fill="none" stroke="#0d9488" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

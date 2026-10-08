@@ -1,12 +1,13 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 
 import { photoUrl, type ComplaintSummary } from "@/lib/api";
 import { ISSUE_LABELS, formatCoords, timeAgo } from "@/lib/format";
 import { useTick } from "@/lib/useTick";
 import { PinIcon } from "./icons";
-import { StatusPill } from "./ui";
+import { StatusPill } from "./ui-styles";
 
 /**
  * Row in the reports list. Mirrors the NammaPothole card: thumbnail, code,
@@ -34,16 +35,18 @@ export function ReportCard({ report }: { report: ComplaintSummary }) {
       // itself shrink to the track width in the first place.
       className="group flex min-w-0 items-center gap-3.5 rounded-xl border border-border bg-surface p-3 transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/35 hover:shadow-[var(--shadow-card)]"
     >
-      <div className="size-14 shrink-0 overflow-hidden rounded-lg bg-surface-muted">
+      <div className="relative size-14 shrink-0 overflow-hidden rounded-lg bg-surface-muted">
         {report.thumbnailUrl ? (
-          // Plain <img>: photo hosts vary (local disk now, R2 later) and
-          // next/image would need each one allow-listed.
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
+          // next/image: root-relative src (/seed/… static, /uploads/… proxied to
+          // the backend) is served through the optimizer, so the rail loads a
+          // ~56px WebP instead of the full photo. Off-screen rows stay unfetched
+          // until scrolled to.
+          <Image
             src={photoUrl(report.thumbnailUrl)}
             alt=""
-            loading="lazy"
-            className="size-full object-cover transition-transform duration-300 group-hover:scale-105"
+            fill
+            sizes="56px"
+            className="object-cover transition-transform duration-300 group-hover:scale-105"
           />
         ) : (
           <div className="flex size-full items-center justify-center text-muted/50">

@@ -53,11 +53,16 @@ export function useResolvedTheme(): "light" | "dark" | null {
 
 export function setTheme(choice: ThemeChoice) {
   const root = document.documentElement;
+  root.classList.add("theme-switching");
+
   if (choice === "system") {
     root.removeAttribute("data-theme");
   } else {
     root.setAttribute("data-theme", choice);
   }
+
+  void root.offsetHeight;
+
   try {
     if (choice === "system") {
       localStorage.removeItem(THEME_STORAGE_KEY);
@@ -69,6 +74,12 @@ export function setTheme(choice: ThemeChoice) {
     // page view, it just won't be remembered.
   }
   notify();
+
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      root.classList.remove("theme-switching");
+    });
+  });
 }
 
 /**

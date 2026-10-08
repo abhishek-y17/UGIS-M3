@@ -1,4 +1,4 @@
-import { ButtonLink } from "@/components/ui";
+import { ButtonLink } from "@/components/ui-styles";
 
 export default function NotFound() {
   return (

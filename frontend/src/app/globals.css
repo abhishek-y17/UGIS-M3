@@ -12,21 +12,45 @@
 :root {
   color-scheme: light dark;
 
-  --background: light-dark(#fafaf9, #0b0a09);
-  --surface: light-dark(#ffffff, #171513);
-  --surface-muted: light-dark(#f5f5f4, #221f1d);
+  --background: light-dark(#faf8f5, #100e0c);
+  --surface: light-dark(#ffffff, #1c1917);
+  --surface-muted: light-dark(#f5f4f2, #292522);
   --foreground: light-dark(#1c1917, #f5f3f1);
   --muted: light-dark(#6f6862, #a8a29e);
-  --border: light-dark(#e7e5e4, #2c2825);
+  --border: light-dark(#e7e5e4, #35302b);
 
-  --primary: light-dark(#dc4227, #f4603f);
-  --primary-hover: light-dark(#bf3620, #ff7256);
+  --primary: light-dark(#d9472d, #f4603f);
+  --primary-deep: light-dark(#bf3a22, #ff8a43);
+  --primary-hover: light-dark(#b9321e, #ff7256);
   --primary-contrast: light-dark(#ffffff, #1a0906);
   --primary-soft: light-dark(#fef1ee, #2e1611);
+
+  --secondary: light-dark(#0b8f83, #2dd4bf);
+  --secondary-hover: light-dark(#0d766e, #5eead4);
+  --secondary-contrast: light-dark(#ffffff, #052e2a);
+  --secondary-soft: light-dark(#e8fbf6, #10312c);
+
+  --tier-rookie: light-dark(#78716c, #a8a29e);
+  --tier-contributor: light-dark(#0b8f83, #2dd4bf);
+  --tier-guardian: light-dark(#4f46e5, #818cf8);
+  --tier-champion: light-dark(#d97706, #fbbf24);
+
+  --gold: light-dark(#d97706, #fbbf24);
+  --silver: light-dark(#7c8291, #c4cad6);
+  --bronze: light-dark(#a1601f, #d08a4e);
 
   --reported: light-dark(#c2740a, #fbbf24);
   --in-progress: light-dark(#1d68d4, #60a5fa);
   --resolved: light-dark(#047857, #34d399);
+  --danger: light-dark(#b42318, #ff8a7a);
+  --danger-soft: light-dark(#fff0ed, #351410);
+
+  --issue-pothole: light-dark(#d93a3f, #ff7378);
+  --issue-garbage: light-dark(#4f8a4f, #86c981);
+  --issue-sewage: light-dark(#bd6f12, #f2a84b);
+  --issue-drainage: light-dark(#2f7fd4, #7bb7ff);
+  --issue-footpath: light-dark(#7c58df, #b8a0ff);
+  --issue-other: light-dark(#68707d, #aeb6c2);
 
   --ring: color-mix(in oklab, var(--primary) 40%, transparent);
   --shadow-card: light-dark(
@@ -55,21 +79,41 @@
   --color-muted: var(--muted);
   --color-border: var(--border);
   --color-primary: var(--primary);
+  --color-primary-deep: var(--primary-deep);
   --color-primary-hover: var(--primary-hover);
   --color-primary-contrast: var(--primary-contrast);
   --color-primary-soft: var(--primary-soft);
+  --color-secondary: var(--secondary);
+  --color-secondary-hover: var(--secondary-hover);
+  --color-secondary-contrast: var(--secondary-contrast);
+  --color-secondary-soft: var(--secondary-soft);
+  --color-tier-rookie: var(--tier-rookie);
+  --color-tier-contributor: var(--tier-contributor);
+  --color-tier-guardian: var(--tier-guardian);
+  --color-tier-champion: var(--tier-champion);
+  --color-gold: var(--gold);
+  --color-silver: var(--silver);
+  --color-bronze: var(--bronze);
   --color-reported: var(--reported);
   --color-in-progress: var(--in-progress);
   --color-resolved: var(--resolved);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-issue-pothole: var(--issue-pothole);
+  --color-issue-garbage: var(--issue-garbage);
+  --color-issue-sewage: var(--issue-sewage);
+  --color-issue-drainage: var(--issue-drainage);
+  --color-issue-footpath: var(--issue-footpath);
+  --color-issue-other: var(--issue-other);
 
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: var(--font-geist-sans), system-ui, sans-serif;
+  font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   /* Stops iOS bumping font sizes in landscape. */
   -webkit-text-size-adjust: 100%;
@@ -224,6 +268,10 @@ body {
   animation: pulse-ring 2s ease-out infinite;
 }
 
+.theme-switching *:not(.theme-icon) {
+  transition: none !important;
+}
+
 /* Stagger helper: children rise in sequence without per-item classes. */
 .stagger > * {
   animation: rise 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
@@ -238,6 +286,94 @@ body {
 /* Anything past the eighth row appears with the eighth — an unbounded ramp
    would leave later items hidden for noticeably long. */
 .stagger > *:nth-child(n + 8) { animation-delay: 0.23s; }
+
+/* ---------------------------------------------------------------------------
+   "Where to go next" cards (landing + About / FAQ / Roadmap).
+
+   CSS only, so nothing ships to the client. Entrance is a staggered fade-up
+   (~60ms per card); it fires on load rather than on scroll because there is
+   no scroll-animation utility in this project. Hover lifts the card, tints
+   the border teal, raises a soft shadow, warms the icon tile, and nudges the
+   "->" arrow right. The global prefers-reduced-motion rule above collapses
+   every duration here to ~0, so reduced-motion users get the final state with
+   no movement.
+--------------------------------------------------------------------------- */
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.next-grid > * {
+  animation: fade-up 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.next-grid > *:nth-child(1) { animation-delay: 0.04s; }
+.next-grid > *:nth-child(2) { animation-delay: 0.1s; }
+.next-grid > *:nth-child(3) { animation-delay: 0.16s; }
+.next-grid > *:nth-child(4) { animation-delay: 0.22s; }
+.next-grid > *:nth-child(5) { animation-delay: 0.28s; }
+.next-grid > *:nth-child(n + 6) { animation-delay: 0.34s; }
+
+.next-card {
+  transition:
+    transform 0.18s ease,
+    border-color 0.18s ease,
+    box-shadow 0.18s ease;
+}
+.next-card:hover {
+  transform: translateY(-4px);
+  border-color: color-mix(in oklab, var(--secondary) 45%, var(--border));
+  box-shadow: var(--shadow-lift);
+}
+
+.next-card-icon {
+  transition:
+    background-color 0.18s ease,
+    color 0.18s ease;
+}
+.next-card:hover .next-card-icon {
+  background-color: color-mix(in oklab, var(--primary) 16%, var(--surface));
+}
+
+.next-card-arrow {
+  display: inline-block;
+  transition: transform 0.18s ease;
+}
+.next-card:hover .next-card-arrow {
+  transform: translateX(4px);
+}
+
+/* ---------------------------------------------------------------------------
+   FAQ accordion. Native <details>/<summary> so it works with no JS; the only
+   scripting-free way to get a real disclosure widget. The panel fades in with
+   the shared fade-up keyframe, the chevron flips on [open]. Reduced-motion is
+   handled by the global rule above.
+--------------------------------------------------------------------------- */
+.faq-item > summary {
+  list-style: none;
+  cursor: pointer;
+}
+.faq-item > summary::-webkit-details-marker {
+  display: none;
+}
+.faq-chevron {
+  flex-shrink: 0;
+  transition: transform 0.18s ease;
+}
+.faq-item[open] > summary .faq-chevron {
+  transform: rotate(180deg);
+}
+.faq-item[open] > summary {
+  color: var(--primary);
+}
+.faq-item[open] > *:not(summary) {
+  animation: fade-up 0.22s ease both;
+}
 
 /* ---------------------------------------------------------------------------
    Theme toggle icons.
@@ -321,7 +457,7 @@ body {
   color: var(--foreground);
   border: 1px solid var(--border);
   box-shadow: var(--shadow-lift);
-  font-family: var(--font-geist-sans), system-ui, sans-serif;
+  font-family: var(--font-sans);
 }
 
 .ugis-popup .maplibregl-popup-tip {
@@ -345,7 +481,7 @@ body {
 }
 
 .ugis-popup-id {
-  font-family: var(--font-geist-mono), monospace;
+  font-family: var(--font-mono);
   font-weight: 600;
   font-size: 0.875rem;
 }
@@ -368,14 +504,48 @@ body {
   text-decoration: underline;
 }
 
-/* The attribution control inherits a white background by default. */
+/*
+ * The attribution control inherits a white background by default. On the dark
+ * CARTO basemap the near-transparent panel made "© OpenStreetMap contributors"
+ * almost unreadable, so give it a solid surface, foreground-strength text, and
+ * a little padding so the credit is legible in both themes.
+ */
 .maplibregl-ctrl-attrib {
-  background: color-mix(in oklab, var(--surface) 88%, transparent) !important;
-  color: var(--muted);
+  background: var(--surface) !important;
+  color: var(--foreground);
+  border-radius: 6px 0 0 0;
+  padding: 2px 7px !important;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.maplibregl-ctrl-attrib.maplibregl-compact {
+  min-height: 24px;
 }
 
 .maplibregl-ctrl-attrib a {
-  color: var(--muted);
+  color: var(--foreground);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.maplibregl-ctrl-attrib a:hover {
+  color: var(--primary);
+}
+
+/*
+ * The collapsed "ⓘ" toggle sits on the same solid surface as the panel; its
+ * icon is a dark SVG that vanishes on the dark basemap, so flip just the glyph
+ * in dark mode.
+ */
+:root[data-theme="dark"] .maplibregl-ctrl-attrib-button {
+  filter: invert(1);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .maplibregl-ctrl-attrib-button {
+    filter: invert(1);
+  }
 }
 
 /* Removes the blue tap flash on Android without disabling focus styles. */

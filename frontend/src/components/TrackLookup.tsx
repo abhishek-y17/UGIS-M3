@@ -5,7 +5,7 @@ import { useState } from "react";
 
 import { isPlausibleTrackingId, normaliseTrackingId } from "@/lib/format";
 import { SearchIcon } from "./icons";
-import { Button, FieldError, Spinner, cx, inputClass } from "./ui";
+import { Button, FieldError, Spinner, cx, inputClass } from "./ui-styles";
 
 /**
  * Tracking-code lookup (roadmap 1.5.1).
@@ -29,7 +29,7 @@ export function TrackLookup({ autoFocus }: { autoFocus?: boolean }) {
       return;
     }
     if (!isPlausibleTrackingId(normalised)) {
-      setError("That doesn't look like a UGIS code. They look like BLR-7F3K2Q.");
+      setError("That doesn't look like a Spotix code. They look like BLR-7F3K2Q.");
       return;
     }
 

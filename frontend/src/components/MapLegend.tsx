@@ -8,7 +8,7 @@ import {
   ISSUE_ICON_PATHS,
   ISSUE_STYLES,
 } from "@/lib/issueStyle";
-import { cx } from "./ui";
+import { cx } from "./ui-styles";
 
 /**
  * Key to the pin colours and icons.

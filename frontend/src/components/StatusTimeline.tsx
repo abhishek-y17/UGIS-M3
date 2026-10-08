@@ -1,7 +1,10 @@
 import type { ComplaintStatus } from "@/lib/api";
 import { STATUS_LABELS, STATUS_SEQUENCE, formatDateTime } from "@/lib/format";
 import { CheckIcon } from "./icons";
-import { cx } from "./ui";
+
+function cx(...parts: Array<string | false | null | undefined>) {
+  return parts.filter(Boolean).join(" ");
+}
 
 const DESCRIPTIONS: Record<ComplaintStatus, string> = {
   REPORTED: "Your report is logged and queued for review.",

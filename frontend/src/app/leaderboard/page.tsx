@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 
+import { BackButton } from "@/components/BackButton";
 import { LeaderboardView } from "@/components/LeaderboardView";
+import { ScrollToAnchorOnLoad } from "@/components/ScrollOnLoad";
 
 export const metadata: Metadata = {
   title: "Leaderboard",
@@ -19,6 +21,7 @@ export const metadata: Metadata = {
 export default function LeaderboardPage() {
   return (
     <div className="container-page max-w-3xl flex-1 py-6 sm:py-10">
+      <BackButton fallback="/" />
       <header className="animate-rise">
         <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
           Leaderboard
@@ -29,7 +32,12 @@ export default function LeaderboardPage() {
         </p>
       </header>
 
-      <div className="animate-rise mt-6" style={{ animationDelay: "0.05s" }}>
+      <div
+        id="leaderboard-standings"
+        className="animate-rise mt-6 scroll-mt-20"
+        style={{ animationDelay: "0.05s" }}
+      >
+        <ScrollToAnchorOnLoad targetId="leaderboard-standings" />
         <LeaderboardView />
       </div>
     </div>

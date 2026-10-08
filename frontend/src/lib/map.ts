@@ -12,6 +12,21 @@ export const BANGALORE: { center: [number, number]; zoom: number } = {
   zoom: 10.6,
 };
 
+/** Hard pan fence: keep the map in India instead of loading irrelevant world tiles. */
+export const INDIA_MAX_BOUNDS: Bounds = [
+  [67.5, 5.5],
+  [98.5, 37.8],
+];
+
+/** Low enough to see India, high enough to avoid the whole-world view. */
+export const INDIA_MIN_ZOOM = 4.4;
+
+/** First report query: enough around Bengaluru to include all seeded/reportable wards. */
+export const BANGALORE_DATA_BOUNDS: Bounds = [
+  [77.1, 12.55],
+  [78.2, 13.35],
+];
+
 /**
  * CARTO's free GL basemaps — the same pair NammaPothole uses. Attribution is
  * carried in the style itself and rendered by MapLibre's attribution control.
@@ -29,7 +44,9 @@ export const WARD_SOURCE_ID = "wards";
 export const LAYERS = {
   // Boundaries are inserted beneath the basemap's own labels, so they sit
   // under everything that carries data. Context, not content.
+  zoneHalo: "zones-outline-halo",
   zoneOutline: "zones-outline",
+  wardHalo: "wards-outline-halo",
   wardOutline: "wards-outline",
   heat: "complaints-heat",
   // A soft radial glow, not an outline — see MapView for why.
@@ -109,10 +126,21 @@ export const EMPTY_HOTSPOTS: HotspotCollection = {
 /** Fetches map data through the same-origin proxy. */
 export async function fetchMapFeatures(
   signal?: AbortSignal,
+  bounds?: Bounds,
 ): Promise<FeatureCollection> {
-  const res = await fetch("/api/complaints/geojson", {
+  const query = new URLSearchParams();
+  if (bounds) {
+    query.set("minLng", String(bounds[0][0]));
+    query.set("minLat", String(bounds[0][1]));
+    query.set("maxLng", String(bounds[1][0]));
+    query.set("maxLat", String(bounds[1][1]));
+  }
+  const qs = query.toString();
+  // No `cache` override: the endpoint now ships `s-maxage=60`, so panning
+  // back over ground already covered is answered by the CDN (and often the
+  // browser's own memory cache) instead of re-running the spatial query.
+  const res = await fetch(`/api/complaints/geojson${qs ? `?${qs}` : ""}`, {
     signal,
-    cache: "no-store",
   });
   if (!res.ok) throw new Error(`Map data failed (${res.status})`);
   return (await res.json()) as FeatureCollection;
@@ -145,6 +173,20 @@ export const EMPTY_BOUNDARIES: BoundaryCollection = {
 
 /** [[west, south], [east, north]] — the shape MapLibre's fitBounds takes. */
 export type Bounds = [[number, number], [number, number]];
+
+/**
+ * An exact map camera, captured after the user settles on a view.
+ *
+ * Stored and restored verbatim so returning to the map lands on the identical
+ * position — no `fitBounds` re-fit, which re-applies padding every time and
+ * makes the view creep outward on each round trip.
+ */
+export type MapCamera = {
+  center: [number, number];
+  zoom: number;
+  bearing: number;
+  pitch: number;
+};
 
 export async function fetchZoneBoundaries(
   signal?: AbortSignal,
@@ -186,10 +228,7 @@ export async function fetchWardBounds(signal?: AbortSignal): Promise<Bounds> {
 export async function fetchHotspots(
   signal?: AbortSignal,
 ): Promise<HotspotCollection> {
-  const res = await fetch("/api/complaints/hotspots", {
-    signal,
-    cache: "no-store",
-  });
+  const res = await fetch("/api/complaints/hotspots", { signal });
   if (!res.ok) throw new Error(`Hotspots failed (${res.status})`);
   return (await res.json()) as HotspotCollection;
 }

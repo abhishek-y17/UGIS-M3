@@ -4,11 +4,14 @@
  * App-wide auth state (Phase 7 — see docs/AuthDesign.md).
  *
  * Wraps the Supabase session (who the browser is signed in as) together with
- * the backend's own account record (role, display name) — the two matter for
- * different things: the session is what `api.ts` attaches to every request,
- * the profile is what decides whether an admin link or action shows up.
- * `profile` is refetched whenever the session changes, and is `null` while
- * logged out or still loading — never a stale value from a previous account.
+ * the backend's own account record (role, display name). `profile` is refetched
+ * whenever the session changes, and is `null` while logged out or still loading.
+ *
+ * Resilience: the profile fetch can fail three ways — 401 (token not yet
+ * verifiable, benign), or a backend/network/JWKS failure (real). Neither must
+ * ever leave the app stuck: `loading` is always cleared, non-401 failures are
+ * reported via `error` instead of thrown, so screens can show a retry rather
+ * than an infinite skeleton or a crash.
  */
 import type { Session, User } from "@supabase/supabase-js";
 import {
@@ -28,6 +31,8 @@ type AuthState = {
   profile: Profile | null;
   /** True until the very first session check resolves. */
   loading: boolean;
+  /** True when the profile fetch failed for a non-auth reason (backend down, JWKS/network). */
+  error: boolean;
 };
 
 const AuthContext = createContext<AuthState>({
@@ -35,6 +40,7 @@ const AuthContext = createContext<AuthState>({
   user: null,
   profile: null,
   loading: true,
+  error: false,
 });
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -43,6 +49,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     user: null,
     profile: null,
     loading: true,
+    error: false,
   });
 
   useEffect(() => {
@@ -50,20 +57,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     async function applySession(session: Session | null) {
       if (!session) {
-        if (!cancelled) setState({ session: null, user: null, profile: null, loading: false });
+        if (!cancelled) {
+          setState({ session: null, user: null, profile: null, loading: false, error: false });
+        }
         return;
       }
-      // The account is created on this very call if it doesn't exist yet —
-      // see AccountService on the backend — so this also doubles as the
-      // "sync after login" round trip the frontend needs anyway.
-      const profile = await getProfile().catch((err) => {
-        // A stale/invalid token between sign-out and the auth-state event
-        // firing; not worth surfacing, the next event corrects it.
-        if (err instanceof ApiError && err.status === 401) return null;
-        throw err;
-      });
+
+      // Creates the account on first call if it doesn't exist (see
+      // AccountService), doubling as the post-login sync round trip.
+      let profile: Profile | null = null;
+      let error = false;
+      try {
+        profile = await getProfile();
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 401) {
+          // Stale/invalid token between sign-out and the auth-state event, or
+          // the backend can't verify the token yet — benign, not surfaced.
+          profile = null;
+        } else {
+          // Backend unreachable, 5xx, or JWKS/network failure — surface it so
+          // the UI can offer a retry instead of hanging on the skeleton.
+          error = true;
+        }
+      }
+
       if (!cancelled) {
-        setState({ session, user: session.user, profile, loading: false });
+        setState({ session, user: session.user, profile, loading: false, error });
       }
     }
 

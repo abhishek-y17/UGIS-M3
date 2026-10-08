@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 
 import { BackButton } from "@/components/BackButton";
 import { ReportForm } from "@/components/ReportForm";
@@ -24,7 +25,9 @@ export default function ReportPage() {
         </p>
       </header>
 
-      <ReportForm />
+      <Suspense>
+        <ReportForm />
+      </Suspense>
     </div>
   );
 }

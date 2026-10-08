@@ -6,6 +6,7 @@ import type { Map as MapLibreMap } from "maplibre-gl";
 import { useEffect, useRef } from "react";
 
 import { BANGALORE, BASEMAPS } from "@/lib/map";
+import { useReducedMotion } from "@/lib/useReducedMotion";
 
 /** Street level — close enough to tell which side of the road the pin is on. */
 const PICK_ZOOM = 16.5;
@@ -19,57 +20,55 @@ const SAME_PLACE_DEGREES = 0.00001;
 /**
  * The map behind the report form's location picker.
  *
- * <p>A fixed pin at the centre with the map moving underneath, rather than a
+ * <p>A fixed pin at the centre with the map dragged underneath, rather than a
  * marker you drag. On a phone your thumb covers a dragged marker at exactly the
  * moment you are trying to place it precisely, and the target is a 40 px
  * marker; here the target is the whole viewport and the pin is never occluded.
- * It also gives a single unambiguous answer at all times — wherever the
- * crosshair is — which is what makes "coordinates update live" honest.
  *
- * Kept separate from `MapView`: that one owns clustering, boundaries, popups
- * and a theme-swapping layer stack. This has no data layers at all, and
- * bolting a second mode onto that component would tangle both.
+ * <p>The selected coordinate is read from {@link MapLibreMap#getCenter} only
+ * when the map comes to rest ({@code moveend}) — never per frame. Panning is
+ * then just native map movement with no React work in the loop, and the "pick
+ * up, drop, read" model matches how the reporter thinks about it. A
+ * {@code movestart}/{@code moveend} pair lets the caller show a "moving…" hint
+ * without a per-frame cost (two renders per gesture, not sixty).
  */
 export function PickerMap({
   latitude,
   longitude,
-  onMove,
-  onSettle,
+  onPick,
+  onMovingChange,
   theme,
   className,
 }: {
   latitude: number | null;
   longitude: number | null;
-  /** Fires continuously while the map moves — this is the live coordinate. */
-  onMove: (lat: number, lng: number) => void;
-  /**
-   * Fires once the map comes to rest.
-   *
-   * Separate from `onMove` so callers can keep an expensive consumer — a
-   * parent form re-render, a network call — off the per-frame path without
-   * giving up a live readout.
-   */
-  onSettle: (lat: number, lng: number) => void;
+  /** The map has come to rest — this is the point the report will carry. */
+  onPick: (lat: number, lng: number) => void;
+  /** Fires true when a drag/zoom starts, false when it settles. Not per frame. */
+  onMovingChange?: (moving: boolean) => void;
   theme: "light" | "dark";
   className?: string;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
 
-  const onMoveRef = useRef(onMove);
-  const onSettleRef = useRef(onSettle);
+  const onPickRef = useRef(onPick);
+  const onMovingChangeRef = useRef(onMovingChange);
+  const reduceMotion = useReducedMotion();
+  const reduceMotionRef = useRef(reduceMotion);
   /**
    * The last coordinate this component reported upward.
    *
-   * Without it the `value → map` effect below would fire on every frame of the
-   * user's own panning and re-centre the map onto the position it just
-   * reported, which reads as the map fighting back.
+   * Without it the `value → map` effect below would re-centre the map onto the
+   * position it just reported after every drag, which reads as the map fighting
+   * back.
    */
   const emittedRef = useRef<{ lat: number; lng: number } | null>(null);
 
   useEffect(() => {
-    onMoveRef.current = onMove;
-    onSettleRef.current = onSettle;
+    onPickRef.current = onPick;
+    onMovingChangeRef.current = onMovingChange;
+    reduceMotionRef.current = reduceMotion;
   });
 
   useEffect(() => {
@@ -106,26 +105,24 @@ export function PickerMap({
         "bottom-right",
       );
 
-      // `move` rather than `moveend`: the coordinate readout is meant to track
-      // the pin continuously. The expensive lookups downstream are debounced
-      // separately, so this staying cheap is what keeps that split working.
-      map.on("move", () => {
-        const centre = map.getCenter();
-        emittedRef.current = { lat: centre.lat, lng: centre.lng };
-        onMoveRef.current(centre.lat, centre.lng);
+      // movestart/moveend only — the coordinate is read when the pin is at
+      // rest, not while it is being dragged. The `originalEvent` guard keeps
+      // programmatic `easeTo` recentres (a GPS fix landing) from flashing the
+      // "moving…" hint.
+      map.on("movestart", (event) => {
+        if ("originalEvent" in event && event.originalEvent) {
+          onMovingChangeRef.current?.(true);
+        }
       });
 
+      // Only `moveend`, and only after the reporter has actually moved the map:
+      // the opening centre (a Bengaluru fallback, say) is never treated as a
+      // chosen location — see the "does not silently supply a default" rule.
       map.on("moveend", () => {
         const centre = map.getCenter();
-        onSettleRef.current(centre.lat, centre.lng);
-      });
-
-      // Tapping somewhere brings it under the pin. With a centre-pin the
-      // gesture is really panning, but "tap the map to place your report" is
-      // what the empty state promises, and on a phone a tap is a much smaller
-      // ask than dragging a city across the screen.
-      map.on("click", (event) => {
-        map.easeTo({ center: event.lngLat, duration: 400 });
+        emittedRef.current = { lat: centre.lat, lng: centre.lng };
+        onMovingChangeRef.current?.(false);
+        onPickRef.current(centre.lat, centre.lng);
       });
     })();
 
@@ -165,7 +162,7 @@ export function PickerMap({
     map.easeTo({
       center: [longitude, latitude],
       zoom: Math.max(map.getZoom(), PICK_ZOOM),
-      duration: 600,
+      duration: reduceMotionRef.current ? 0 : 600,
     });
   }, [latitude, longitude]);
 
@@ -175,7 +172,7 @@ export function PickerMap({
         ref={containerRef}
         data-testid="picker-map"
         className="size-full"
-        aria-label="Map for choosing the report location. Pan to move the pin."
+        aria-label="Map for choosing the report location. Drag the map to move the pin."
         role="application"
       />
 

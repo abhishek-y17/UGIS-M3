@@ -2,7 +2,7 @@
 
 import { toggleTheme, useResolvedTheme } from "@/lib/theme";
 import { MoonIcon, SunIcon } from "./icons";
-import { cx, iconButtonClass } from "./ui";
+import { cx, iconButtonClass } from "./ui-styles";
 
 /**
  * One button, two themes.

@@ -1,12 +1,11 @@
 import type { IssueType } from "./api";
 
 /**
- * How each issue type is drawn — one definition, used by the map pins, the map
+ * How each issue type is drawn - one definition, used by the map pins, the map
  * legend, and the report list.
  *
- * This is the single place the palette lives on purpose. When the CV service
- * (Phase 3) starts returning a predicted class, its output maps straight onto
- * these keys with nothing to keep in step by hand.
+ * This is the single place the palette lives on purpose. The server-side
+ * OpenAI classifier maps onto these keys, and the reporter can edit the result.
  *
  * Colour is never the only channel. Every type also carries an icon, because
  * roughly one man in twelve cannot separate the red and the green reliably,
@@ -28,14 +27,13 @@ export const ISSUE_STYLES: Record<IssueType, IssueStyle> = {
   // Not in the four the palette was specified around, but both are real values
   // of the enum and would otherwise render untyped. Held back from the four
   // primaries: violet and a plain slate, neither of which competes with them.
-  STREETLIGHT: { color: "#8b5cf6", icon: "streetlight" },
+  FOOTPATH: { color: "#8b5cf6", icon: "footpath" },
   OTHER: { color: "#6b7280", icon: "other" },
 };
 
 /**
- * The four types the map legend leads with — the ones the classifier will
- * predict first. The remaining two are still drawn and still listed, just
- * after these.
+ * The four issue types the map legend leads with. The remaining two are still
+ * drawn and still listed, just after these.
  */
 export const PRIMARY_ISSUE_TYPES: IssueType[] = [
   "POTHOLE",
@@ -46,12 +44,12 @@ export const PRIMARY_ISSUE_TYPES: IssueType[] = [
 
 export const ALL_ISSUE_TYPES: IssueType[] = [
   ...PRIMARY_ISSUE_TYPES,
-  "STREETLIGHT",
+  "FOOTPATH",
   "OTHER",
 ];
 
 /**
- * Icon geometry, as the inner markup of a 24×24 stroked SVG.
+ * Icon geometry, as the inner markup of a 24x24 stroked SVG.
  *
  * Kept as raw path data rather than React components because it has two
  * consumers with nothing in common: React renders it into the legend, and the
@@ -59,11 +57,11 @@ export const ALL_ISSUE_TYPES: IssueType[] = [
  * legend entry from ever disagreeing.
  *
  * Drawn to survive being scaled to about 11 px inside a pin, so the shapes are
- * deliberately blunt — detail at that size turns into a smudge.
+ * deliberately blunt - detail at that size turns into a smudge.
  */
 export const ISSUE_ICON_PATHS: Record<string, string> = {
   /*
-   * A closed, irregular cavity — the hole itself.
+   * A closed, irregular cavity - the hole itself.
    *
    * This was first drawn as a road line dipping into a pothole, which at pin
    * size collapsed into a single wavy stroke almost identical to drainage's
@@ -80,9 +78,9 @@ export const ISSUE_ICON_PATHS: Record<string, string> = {
   // Standing water.
   drainage:
     '<path d="M2 7.5c2.2-2 4.4-2 6.6 0s4.4 2 6.6 0 4.4-2 6.6 0M2 13c2.2-2 4.4-2 6.6 0s4.4 2 6.6 0 4.4-2 6.6 0M2 18.5c2.2-2 4.4-2 6.6 0s4.4 2 6.6 0 4.4-2 6.6 0"/>',
-  // Lamp on a post.
-  streetlight:
-    '<path d="M12 21v-8M8.5 4h7l2 6h-11zM12 4V2.5M9 21h6"/>',
+  // Uneven paving slabs.
+  footpath:
+    '<path d="M3 17.5h18M4.5 13.5h5l1.5 4h-6.5zM11 13.5h8.5l-1.5 4h-5.5zM6 9.5h6.5l-1.5 4h-5.5zM13.5 9.5h4.5l1.5 4h-7.5z"/>',
   // Neutral marker.
   other: '<path d="M12 7.5v6M12 16.6v.1"/><circle cx="12" cy="12" r="9"/>',
 };

@@ -6,7 +6,18 @@ import type { NextConfig } from "next";
  * Where the Spring Boot API actually lives, as seen from the Next.js server.
  * Always a real host — this is a server-to-server hop.
  */
-const BACKEND = process.env.INTERNAL_API_URL ?? "http://localhost:8080";
+const BACKEND = internalLoopbackUrl(
+  process.env.INTERNAL_API_URL,
+  "http://127.0.0.1:8080",
+);
+const ML_SERVICE = internalLoopbackUrl(
+  process.env.INTERNAL_ML_URL,
+  "http://127.0.0.1:8000",
+);
+
+function internalLoopbackUrl(value: string | undefined, fallback: string) {
+  return (value ?? fallback).replace("://localhost:", "://127.0.0.1:");
+}
 
 /**
  * Every LAN address this machine currently answers on.
@@ -55,6 +66,10 @@ const nextConfig: NextConfig = {
     return [
       { source: "/api/:path*", destination: `${BACKEND}/api/:path*` },
       { source: "/uploads/:path*", destination: `${BACKEND}/uploads/:path*` },
+      {
+        source: "/ml/:path*",
+        destination: `${ML_SERVICE}/:path*`,
+      },
     ];
   },
 };
