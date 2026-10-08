@@ -226,38 +226,11 @@ Do these in this order. Tick them off.
 6. [ ] Supabase **Site URL** and **Redirect URLs** set to the Vercel domain.
 7. [ ] Supabase **Confirm email** OFF (if you want the demo button).
 8. [ ] Section 5 verification passes.
-9. [ ] Keep-warm (section 4), if wanted.
-10. [ ] After merging into `main`: Vercel Production Branch → `main`; Render services → Branch → `main`.
+9. [ ] After merging into `main`: Vercel Production Branch → `main`; Render services → Branch → `main`.
 
-## 4. Keep-warm (optional)
+## 4. Sleeping services
 
-Render free instances sleep after about 15 minutes without traffic, and a cold
-start takes 30–60 seconds. `.github/workflows/keep-warm.yml` pings both health
-endpoints. It is **disabled** (the schedule is commented out) until you turn it
-on.
-
-1. GitHub → repo `abhishek-y17/UGIS-M3` → **Settings → Secrets and variables →
-   Actions → Variables** tab → **New repository variable**:
-   - `BACKEND_HEALTH_URL` = `<ugis-backend-url>/api/health`
-   - `ML_HEALTH_URL` = `<ugis-ml-url>/health`
-2. Turn the schedule on with a tiny commit: in
-   `.github/workflows/keep-warm.yml` remove the two `#` characters so it reads
-   ```yaml
-   on:
-     schedule:
-       - cron: "*/10 * * * *"
-     workflow_dispatch: {}
-   ```
-   and commit.
-3. Two things to know:
-   - GitHub only runs **scheduled** workflows from the repository's **default
-     branch**. While the code is only on `spotix-merge-v2` the schedule will
-     not fire; it starts after the change reaches `main`. You can test it any
-     time by hand: **Actions → keep-warm → Run workflow**.
-   - Two services running around the clock use roughly 1,440 instance-hours a
-     month. Check Render's current free-tier hour allowance; if it is lower than
-     that, one or both services will be suspended before month end. In that
-     case keep only the backend warm, or leave keep-warm off.
+Render free services sleep after about 15 minutes idle; the first request after that takes 30-60 seconds. Open the site once before a demo to wake the services.
 
 ## 5. How to verify
 
