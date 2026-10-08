@@ -1,7 +1,8 @@
-# Spotix ML Service (GPT-vision classifier)
+# UGIS-M3 ML Service (AI-assisted classification)
 
-Powers Spotix's "snap a photo -> auto-classified, auto-filled report" flow —
-the OpenAI-model core of the hackathon build.
+Powers the "snap a photo -> auto-classified, auto-filled report" flow in
+UGIS-M3 (final year project). The classification is done by an OpenAI vision
+model, called only from this service.
 
 ## Run locally
     cd ml-service
@@ -12,12 +13,15 @@ the OpenAI-model core of the hackathon build.
     cp .env.example .env        # then put your OPENAI_API_KEY in .env
     uvicorn app.main:app --reload --port 8000
 
+Configuration is through environment variables: `OPENAI_API_KEY` (required)
+and `OPENAI_MODEL` (optional, defaults to `gpt-5.4-nano`).
+
 ## Test
     curl -F "image=@sample.jpg" http://localhost:8000/classify
 
-Returns JSON: category, severity, confidence, title, description,
-suggested_department — ready to pre-fill the complaint form.
+Returns JSON: issueType, severity, confidence, title, description,
+suggestedDepartment, needsManualReview — ready to pre-fill the complaint form.
 
 ## Security
-OPENAI_API_KEY stays here, server-side. Never call OpenAI from the browser,
-and never commit .env.
+OPENAI_API_KEY stays here, server-side. Never call the model API from the
+browser, and never commit .env.
