@@ -1,9 +1,9 @@
 """
 UGIS ML Service - AI-assisted civic-issue classifier.
 
-Takes a citizen's photo of a civic problem (garbage, pothole, broken
-footpath, water leak, ...) and uses an OpenAI vision model to:
-  - classify the issue category and severity,
+Takes a citizen's photo of a civic problem (pothole, garbage, sewage) and
+uses an OpenAI vision model to:
+  - classify the issue category and severity, rejecting anything else,
   - suggest the responsible municipal department,
   - draft an auto-filled complaint description.
 
@@ -15,6 +15,7 @@ import base64
 import json
 import logging
 import os
+import re
 from pathlib import Path
 from typing import Any
 
@@ -83,24 +84,24 @@ SEVERITIES = ["low", "medium", "high"]
 
 CLASSIFY_PROMPT = """
 You are an image classification assistant for UGIS, a civic issue reporting app in Indian cities.
+UGIS currently accepts only three civic issues.
 
 Classify the photo into exactly one of:
-trash_dump, pothole, sewage_issue, drainage_issue, footpath_issue, other, unclear.
+pothole, garbage, sewage, not_supported.
 
-Regional disambiguation (important): Indian footpaths are frequently built as concrete or
-stone slabs laid directly over roadside drainage channels, so a damaged footpath and an
-exposed drain often look visually similar. Decide by the PRIMARY hazard shown:
-- A broken, cracked, uneven, or missing paving slab (a walking-safety hazard) is
-  footpath_issue - even if a drain is visible underneath it.
-- Standing water, overflow, foul smell, sewage, or an open/uncovered drain channel (a
-  water or waste-flow hazard) is drainage_issue or sewage_issue.
-- If both are visible and roughly equal, classify by which one is the immediate danger to
-  a pedestrian right now.
+- pothole: a hole, crater, or broken patch in a road or street surface.
+- garbage: dumped waste, litter piles, overflowing bins, or uncleared trash on a street or open plot.
+- sewage: overflowing sewage, open or choked drains, or dirty waste water on a street.
+- not_supported: anything else - people, rooms, objects, screenshots, documents, nature
+  scenes, or a street photo where none of the three issues is clearly visible.
 
-Return only structured JSON. Do not guess if the image is unclear - set
-needs_manual_review=true when confidence is low or the issue is not obvious.
-Keep "title" short (under 8 words, e.g. "Broken footpath slab near bus stop") and
-"description" to one concise sentence a citizen could submit as-is in a civic report form.
+Return only structured JSON. If the photo is not_supported, return an empty "title" and an
+empty "description", severity "unclear", and needs_manual_review=true.
+
+For the three supported issues, describe ONLY the issue itself - its size, condition, and the
+risk it poses. Never mention people, animals, vehicles, buildings, shops, signs, text,
+weather, or anything else in the frame. Keep "title" under 8 words (e.g. "Deep pothole on
+main road") and "description" to one concise sentence a citizen could submit as-is.
 """.strip()
 
 CLASSIFICATION_SCHEMA = {
@@ -109,15 +110,7 @@ CLASSIFICATION_SCHEMA = {
     "properties": {
         "issue_type": {
             "type": "string",
-            "enum": [
-                "trash_dump",
-                "pothole",
-                "sewage_issue",
-                "drainage_issue",
-                "footpath_issue",
-                "other",
-                "unclear",
-            ],
+            "enum": ["pothole", "garbage", "sewage", "not_supported"],
         },
         "title": {"type": "string", "maxLength": 60},
         "description": {"type": "string", "maxLength": 220},
@@ -143,16 +136,47 @@ CLASSIFICATION_SCHEMA = {
 }
 
 ISSUE_TYPE_MAP = {
-    "trash_dump": "GARBAGE",
     "pothole": "POTHOLE",
+    "garbage": "GARBAGE",
+    "trash_dump": "GARBAGE",
+    "sewage": "SEWAGE",
     "sewage_issue": "SEWAGE",
-    "drainage_issue": "DRAINAGE",
-    "footpath_issue": "FOOTPATH",
-    "footpath": "FOOTPATH",
-    "sidewalk": "FOOTPATH",
-    "other": "OTHER",
-    "unclear": "OTHER",
 }
+
+# The only categories a citizen can report today. Anything else is rejected
+# so the report form can block submission.
+ACCEPTED_ISSUE_TYPES = {"POTHOLE", "GARBAGE", "SEWAGE"}
+MIN_CONFIDENCE = float(os.getenv("CLASSIFY_MIN_CONFIDENCE", "0.45"))
+
+# Used when the model's description strays from the issue itself (mentions
+# people, vehicles, surroundings...) or comes back too short.
+DESCRIPTION_TEMPLATES = {
+    "POTHOLE": {
+        "low": "Small pothole forming on the road surface that needs patching.",
+        "medium": "Pothole on the road surface, making it unsafe for two-wheelers.",
+        "high": "Large, deep pothole on the road surface, posing a serious risk to two-wheelers.",
+    },
+    "GARBAGE": {
+        "low": "Litter and loose waste left on the roadside.",
+        "medium": "Garbage dumped on the roadside and not cleared.",
+        "high": "Large garbage pile dumped on the street, spreading waste and smell.",
+    },
+    "SEWAGE": {
+        "low": "Dirty waste water collecting on the street.",
+        "medium": "Choked drain with sewage water spilling onto the street.",
+        "high": "Sewage overflowing onto the street, creating a health hazard.",
+    },
+}
+
+OFF_TOPIC_WORDS = re.compile(
+    # Concrete things in the frame. Generic risk words ("vehicles",
+    # "pedestrians", "two-wheelers") are fine and deliberately not listed.
+    r"\b(person|people|man|men|woman|women|child|children|kid|boy|girl|crowd|"
+    r"someone|sitting|standing|walking|dog|cow|cat|animal|car|bike|scooter|"
+    r"auto|rickshaw|bus|truck|shop|store|sign|signboard|text|poster|sky|tree|"
+    r"selfie|face|hand)s?\b",
+    re.IGNORECASE,
+)
 
 DEPARTMENT_MAP = {
     "GARBAGE": "Solid Waste Management",
@@ -164,14 +188,12 @@ DEPARTMENT_MAP = {
 }
 
 DEFAULT_RESULT = {
+    "status": "error",
     "issueType": "OTHER",
     "severity": "low",
     "confidence": 0.0,
-    "title": "Manual review needed",
-    "description": (
-        "We could not confidently classify this image, but you can still submit "
-        "the report for manual review."
-    ),
+    "title": "Photo not checked",
+    "description": "Couldn't check this photo.",
     "suggestedDepartment": "General Municipal Services",
     "needsManualReview": True,
 }
@@ -179,10 +201,11 @@ DEFAULT_RESULT = {
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "model": MODEL}
+    return {"status": "ok"}
 
 
 def fallback_result(description: str = DEFAULT_RESULT["description"]) -> dict[str, Any]:
+    """An `error` result: the photo could not be checked at all."""
     result = DEFAULT_RESULT.copy()
     result["description"] = (
         description if len(description) >= 10 else DEFAULT_RESULT["description"]
@@ -259,34 +282,42 @@ def normalize_text(value: Any, fallback: str, min_length: int = 1) -> str:
     return text if len(text) >= min_length else fallback
 
 
+def issue_description(issue_type: str, severity: str, text: Any) -> str:
+    """The model's sentence if it sticks to the issue, else a template."""
+    description = str(text or "").strip()
+    if len(description) < 10 or OFF_TOPIC_WORDS.search(description):
+        return DESCRIPTION_TEMPLATES[issue_type][severity]
+    return description
+
+
 def normalize_result(result: dict[str, Any]) -> dict[str, Any]:
     issue_type = normalize_issue_type(result.get("issueType") or result.get("issue_type"))
-    description = normalize_text(
-        result.get("description"),
-        DEFAULT_RESULT["description"],
-        min_length=10,
-    )
-    if issue_type == "OTHER" and description == DEFAULT_RESULT["description"]:
-        description = (
-            "This image does not clearly show a supported civic issue, so the "
-            "report can be submitted for manual review."
-        )
+    severity = normalize_severity(result.get("severity"))
+    confidence = normalize_confidence(result.get("confidence"))
+
+    if issue_type not in ACCEPTED_ISSUE_TYPES or confidence < MIN_CONFIDENCE:
+        # Rejected photos never carry the model's text - it would describe
+        # whatever is in the frame.
+        return {
+            "status": "rejected",
+            "issueType": "OTHER",
+            "severity": "low",
+            "confidence": confidence,
+            "title": "",
+            "description": "",
+            "suggestedDepartment": DEPARTMENT_MAP["OTHER"],
+            "needsManualReview": True,
+        }
 
     return {
+        "status": "accepted",
         "issueType": issue_type,
-        "severity": normalize_severity(result.get("severity")),
-        "confidence": normalize_confidence(result.get("confidence")),
+        "severity": severity,
+        "confidence": confidence,
         "title": normalize_text(result.get("title"), DEFAULT_RESULT["title"]),
-        "description": description,
-        "suggestedDepartment": normalize_text(
-            result.get("suggestedDepartment") or result.get("suggested_department"),
-            DEPARTMENT_MAP.get(issue_type, DEFAULT_RESULT["suggestedDepartment"]),
-        ),
-        "needsManualReview": bool(
-            result.get("needsManualReview")
-            if "needsManualReview" in result
-            else result.get("needs_manual_review", issue_type == "OTHER")
-        ),
+        "description": issue_description(issue_type, severity, result.get("description")),
+        "suggestedDepartment": DEPARTMENT_MAP[issue_type],
+        "needsManualReview": False,
     }
 
 
