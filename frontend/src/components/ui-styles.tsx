@@ -124,8 +124,8 @@ export function SectionHeading({
   return (
     <div className={cx("max-w-3xl", className)}>
       {eyebrow && (
-        <p className="inline-flex items-center gap-2 rounded-full border border-border bg-surface px-3 py-1 text-xs font-medium text-muted sm:text-[0.8rem]">
-          <span className="size-1.5 rounded-full bg-primary" aria-hidden />
+        <p className="flex items-center gap-2 text-sm font-medium text-primary">
+          <span className="h-px w-5 bg-primary" aria-hidden />
           {eyebrow}
         </p>
       )}

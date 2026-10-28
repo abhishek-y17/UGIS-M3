@@ -4,6 +4,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 
 import {
+  ArrowRightIcon,
   BroomIcon,
   BuildingIcon,
   CameraIcon,
@@ -35,8 +36,8 @@ const PRE: Node[] = [
   },
   {
     id: "classified",
-    label: "AI classifies",
-    detail: "Issue type and draft are shaped.",
+    label: "Photo checked",
+    detail: "Pothole, garbage or sewage confirmed.",
     icon: <SearchIcon />,
   },
   {
@@ -87,11 +88,6 @@ const MOBILE_ORDER: Node[] = [...PRE, ...BRANCH, ...POST];
 export function ResolutionFlow() {
   return (
     <div className="relative overflow-hidden rounded-2xl border border-border bg-surface p-4 shadow-[var(--shadow-card)] sm:p-5 lg:p-6">
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_12%_8%,var(--primary-soft),transparent_30%),radial-gradient(circle_at_88%_82%,var(--secondary-soft),transparent_34%)] opacity-80"
-      />
-
       {/* Desktop / tablet: one horizontal rail. */}
       <div className="relative hidden items-stretch lg:flex">
         <Station node={PRE[0]} />
@@ -124,10 +120,10 @@ export function ResolutionFlow() {
         <p>One report can become a volunteer cleanup, civic action, or both.</p>
         <Link
           href="/map"
-          className="inline-flex w-fit items-center gap-2 rounded-xl border border-secondary/30 bg-secondary-soft px-3.5 py-2 font-medium text-secondary transition-colors hover:border-secondary/50"
+          className="group inline-flex w-fit items-center gap-2 rounded-xl border border-border bg-surface px-3.5 py-2 font-medium text-foreground transition-colors hover:border-primary/40 hover:text-primary"
         >
           See open reports
-          <span aria-hidden>{"->"}</span>
+          <ArrowRightIcon className="size-4 transition-transform duration-200 group-hover:translate-x-0.5" />
         </Link>
       </div>
     </div>
@@ -135,14 +131,14 @@ export function ResolutionFlow() {
 }
 
 function accentCard(accent?: Accent) {
-  if (accent === "secondary") return "border-secondary/30 bg-secondary-soft/70";
+  if (accent === "secondary") return "border-border bg-surface-muted";
   if (accent === "primary") return "border-primary/25 bg-primary-soft/45";
-  if (accent === "resolved") return "border-resolved/35";
-  return "border-border bg-surface/92";
+  if (accent === "resolved") return "border-resolved/35 bg-surface";
+  return "border-border bg-surface";
 }
 
 function accentIcon(accent?: Accent) {
-  if (accent === "secondary") return "bg-surface text-secondary ring-secondary/25";
+  if (accent === "secondary") return "bg-surface text-foreground ring-border";
   if (accent === "primary") return "bg-surface text-primary ring-primary/25";
   if (accent === "resolved") return "bg-resolved/12 text-resolved ring-resolved/25";
   return "bg-primary-soft text-primary ring-primary/20";
@@ -160,7 +156,7 @@ function Station({
   const card = (
     <article
       className={cx(
-        "w-full rounded-xl border p-3 shadow-[var(--shadow-card)] backdrop-blur",
+        "w-full rounded-xl border p-3 shadow-[var(--shadow-card)] transition-[transform,box-shadow] duration-300 hover:-translate-y-0.5 hover:shadow-[var(--shadow-lift)]",
         accentCard(node.accent),
         grouped ? "flex-1 min-h-0" : stacked ? "" : "min-h-[8.75rem]",
       )}

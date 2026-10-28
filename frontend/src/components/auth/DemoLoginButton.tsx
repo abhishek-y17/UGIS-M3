@@ -5,6 +5,7 @@ import { useState } from "react";
 
 import { safeNextPath } from "@/lib/authRedirect";
 import { demoLogin } from "@/lib/demoAuth";
+import { ArrowRightIcon } from "@/components/icons";
 import { Button, Spinner } from "@/components/ui-styles";
 
 type DemoLoginButtonProps = {
@@ -14,6 +15,8 @@ type DemoLoginButtonProps = {
   landingFallback?: string;
   label?: string;
   className?: string;
+  /** `link` is a quiet text action for pages that already have a primary CTA. */
+  variant?: "button" | "link";
 };
 
 /**
@@ -26,6 +29,7 @@ export function DemoLoginButton({
   landingFallback = "/map",
   label = "Continue as demo citizen",
   className,
+  variant = "button",
 }: DemoLoginButtonProps) {
   const router = useRouter();
   const [submitting, setSubmitting] = useState(false);
@@ -43,6 +47,31 @@ export function DemoLoginButton({
     // A fresh demo citizen has nothing on /profile yet — send them to the map.
     const target = next === "/profile" ? landingFallback : safeNextPath(next);
     router.push(target);
+  }
+
+  if (variant === "link") {
+    return (
+      <div className={className}>
+        <button
+          type="button"
+          disabled={submitting}
+          onClick={handleClick}
+          className="group inline-flex items-center gap-1.5 text-sm font-medium text-foreground underline-offset-4 transition-colors hover:text-primary hover:underline disabled:opacity-60"
+        >
+          {submitting && <Spinner className="size-4" />}
+          {label}
+          <ArrowRightIcon className="size-4 transition-transform duration-200 group-hover:translate-x-0.5" />
+        </button>
+        <p className="mt-1 text-xs text-muted">
+          No account needed. This browser keeps its own demo citizen.
+        </p>
+        {error && (
+          <p role="alert" className="mt-2 text-sm text-primary">
+            {error}
+          </p>
+        )}
+      </div>
+    );
   }
 
   return (
