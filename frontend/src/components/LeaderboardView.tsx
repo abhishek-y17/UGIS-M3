@@ -375,11 +375,7 @@ function StandingCard({
   const style = TIER_STYLES[tier];
 
   return (
-    <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-primary via-primary-deep to-secondary p-5 text-white shadow-[var(--shadow-lift)] sm:p-6">
-      <div
-        aria-hidden
-        className="pointer-events-none absolute -right-10 -top-12 size-48 rounded-full bg-white/20 blur-2xl"
-      />
+    <div className="relative overflow-hidden rounded-2xl bg-primary p-5 text-white shadow-[var(--shadow-lift)] sm:p-6">
       <div className="relative flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-3.5">
           <span className="flex size-14 items-center justify-center rounded-2xl bg-white/15 text-2xl ring-1 ring-inset ring-white/30 backdrop-blur">

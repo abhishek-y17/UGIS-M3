@@ -53,14 +53,15 @@
   --issue-other: light-dark(#68707d, #aeb6c2);
 
   --ring: color-mix(in oklab, var(--primary) 40%, transparent);
+  /* Shadows carry the warm stone hue of the background, not neutral black. */
   --shadow-card: light-dark(
-    0 1px 2px rgb(0 0 0 / 0.04),
-    0 1px 2px rgb(0 0 0 / 0.4)
+    0 1px 2px rgb(68 40 22 / 0.05), 0 2px 10px -6px rgb(68 40 22 / 0.1)
   );
   --shadow-lift: light-dark(
-    0 8px 30px -12px rgb(0 0 0 / 0.18),
-    0 8px 30px -12px rgb(0 0 0 / 0.7)
+    0 14px 36px -16px rgb(92 44 20 / 0.26),
+    0 14px 36px -16px rgb(0 0 0 / 0.75)
   );
+  --grain: light-dark(rgb(60 36 20 / 0.045), rgb(255 240 225 / 0.03));
 }
 
 :root[data-theme="light"] {
@@ -117,6 +118,32 @@ body {
   -webkit-font-smoothing: antialiased;
   /* Stops iOS bumping font sizes in landscape. */
   -webkit-text-size-adjust: 100%;
+}
+
+/*
+ * A fixed film of grain over the page background, so flat surfaces read as
+ * paper rather than a screen fill. The noise is a mask and the colour comes
+ * from `--grain`, which keeps it theme-aware without a second image.
+ */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-color: var(--grain);
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1.6 -0.5'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  mask-size: 180px 180px;
+}
+
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+
+p {
+  text-wrap: pretty;
 }
 
 /* Consistent, visible focus for keyboard users on every interactive element. */
@@ -268,6 +295,29 @@ body {
   animation: pulse-ring 2s ease-out infinite;
 }
 
+/* A short, damped head-shake: "not this one". */
+@keyframes shake {
+  0%, 100% { transform: none; }
+  20% { transform: translateX(-6px); }
+  40% { transform: translateX(5px); }
+  60% { transform: translateX(-3px); }
+  80% { transform: translateX(2px); }
+}
+
+.animate-shake {
+  animation: shake 0.42s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+/* The nav's current-page marker draws out from its centre on arrival. */
+@keyframes marker-in {
+  from { transform: scaleX(0.2); opacity: 0; }
+  to { transform: scaleX(1); opacity: 1; }
+}
+
+.animate-marker {
+  animation: marker-in 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 .theme-switching *:not(.theme-icon) {
   transition: none !important;
 }
@@ -327,7 +377,7 @@ body {
 }
 .next-card:hover {
   transform: translateY(-4px);
-  border-color: color-mix(in oklab, var(--secondary) 45%, var(--border));
+  border-color: color-mix(in oklab, var(--primary) 35%, var(--border));
   box-shadow: var(--shadow-lift);
 }
 
