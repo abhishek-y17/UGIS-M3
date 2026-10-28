@@ -23,7 +23,7 @@ import {
   saveReportDraft,
   type ReportDraft,
 } from "@/lib/reportDraft";
-import { AlertIcon, CheckIcon } from "./icons";
+import { AlertIcon, ArrowRightIcon, CheckIcon } from "./icons";
 import { LocationPicker, type Coords } from "./LocationPicker";
 import { PhotoPicker } from "./PhotoPicker";
 import {
@@ -41,9 +41,10 @@ const MAX_DESCRIPTION = 2000;
 const CHECK_TIMEOUT_MS = 45_000;
 
 /**
- * The photo gates the report: only a photo checked as one of
- * REPORTABLE_ISSUES can be filed. `error` means the check itself failed, so
- * the citizen may pick the category by hand rather than being stuck.
+ * The photo gates the report: "Fill with AI" checks it, and only a photo
+ * checked as one of REPORTABLE_ISSUES can be filed. `error` means the check
+ * itself failed, so the citizen may pick the category by hand rather than
+ * being stuck.
  */
 type PhotoCheck = "idle" | "checking" | "accepted" | "rejected" | "error";
 
@@ -114,6 +115,8 @@ export function ReportForm() {
       errors.photo = "This photo doesn't show a pothole, garbage or sewage issue.";
     } else if (check === "checking") {
       errors.photo = "Still checking your photo.";
+    } else if (check === "idle") {
+      errors.photo = "Tap Fill with AI so we can check your photo.";
     }
     if (!draft.issueType || !isReportableIssue(draft.issueType)) {
       errors.issueType = "Select the kind of issue you're reporting.";
@@ -225,13 +228,10 @@ export function ReportForm() {
 
   function handlePhotoChange(file: File | null) {
     setPhoto(file);
-    if (file) {
-      void checkPhoto(file);
-    } else {
-      checkTokenRef.current++;
-      setCheck("idle");
-      setIssueType(null);
-    }
+    // A new photo needs its own check; drop any result for the old one.
+    checkTokenRef.current++;
+    setCheck("idle");
+    setIssueType(null);
   }
 
   function choosePhotoAgain() {
@@ -299,13 +299,14 @@ export function ReportForm() {
           />
         </div>
         <FieldError>{fieldErrors.photo}</FieldError>
-        <PhotoCheckStatus
+        <FillWithAiButton
           check={check}
           hasPhoto={Boolean(photo)}
           issueType={issueType}
-          onRetry={() => photo && void checkPhoto(photo)}
-          onChooseAgain={choosePhotoAgain}
+          disabled={busy}
+          onClick={() => photo && void checkPhoto(photo)}
         />
+        <PhotoCheckStatus check={check} onChooseAgain={choosePhotoAgain} />
       </div>
 
       <fieldset disabled={busy || !canPickIssue} className="space-y-2">
@@ -414,47 +415,120 @@ export function ReportForm() {
   );
 }
 
-function PhotoCheckStatus({
+/**
+ * The one AI step in the form, so it reads as an action bar rather than
+ * another button: what it will do, then what it did.
+ */
+function FillWithAiButton({
   check,
   hasPhoto,
   issueType,
-  onRetry,
-  onChooseAgain,
+  disabled,
+  onClick,
 }: {
   check: PhotoCheck;
   hasPhoto: boolean;
   issueType: IssueType | null;
-  onRetry: () => void;
+  disabled?: boolean;
+  onClick: () => void;
+}) {
+  const done = check === "accepted";
+  const rejected = check === "rejected";
+  const checking = check === "checking";
+  const ready = hasPhoto && (check === "idle" || check === "error");
+
+  const title = !hasPhoto
+    ? "Fill with AI"
+    : checking
+      ? "Reading the photo\u2026"
+      : done
+        ? "Filled from your photo"
+        : rejected
+          ? "Not a supported issue"
+          : check === "error"
+            ? "Try Fill with AI again"
+            : "Fill with AI";
+
+  const detail = !hasPhoto
+    ? "Add a photo first"
+    : checking
+      ? "Checking for a pothole, garbage or sewage"
+      : done
+        ? `${issueType ? ISSUE_LABELS[issueType] : "Issue"} detected. Edit anything below.`
+        : rejected
+          ? "Choose a photo of the problem itself"
+          : check === "error"
+            ? "Couldn\u2019t check the photo"
+            : "Checks the photo and fills in the category and description";
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled || !ready}
+      aria-live="polite"
+      className={cx(
+        "group relative mt-3 flex w-full items-center gap-3.5 overflow-hidden rounded-2xl border p-3 text-left",
+        "transition-[transform,border-color,background-color,box-shadow] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]",
+        ready &&
+          "border-primary/40 bg-surface shadow-[var(--shadow-card)] hover:-translate-y-0.5 hover:border-primary hover:shadow-[var(--shadow-lift)] active:translate-y-0 active:scale-[0.99]",
+        checking && "border-primary/40 bg-surface",
+        done && "border-resolved/35 bg-resolved/[0.06]",
+        rejected && "border-border bg-surface-muted",
+        !hasPhoto && "border-dashed border-border bg-surface opacity-70",
+        "disabled:cursor-default",
+      )}
+    >
+      {checking && (
+        <span
+          aria-hidden
+          className="pointer-events-none absolute inset-0 -translate-x-full animate-[shimmer_1.3s_ease-in-out_infinite] bg-[linear-gradient(90deg,transparent,color-mix(in_oklab,var(--primary)_14%,transparent),transparent)]"
+        />
+      )}
+      <span
+        className={cx(
+          "relative flex size-11 shrink-0 items-center justify-center rounded-xl transition-colors duration-300",
+          done
+            ? "bg-resolved text-white"
+            : rejected
+              ? "bg-border text-muted"
+              : hasPhoto
+                ? "bg-primary text-primary-contrast"
+                : "bg-surface-muted text-muted",
+        )}
+      >
+        {checking ? (
+          <SparkleIcon className="size-5 animate-pulse" />
+        ) : done ? (
+          <CheckIcon className="animate-pop size-5" />
+        ) : (
+          <SparkleIcon
+            className={cx(
+              "size-5 transition-transform duration-500",
+              ready && "group-hover:rotate-[20deg] group-hover:scale-110",
+            )}
+          />
+        )}
+      </span>
+      <span className="relative min-w-0 flex-1">
+        <span className="block text-[0.95rem] font-semibold tracking-tight">{title}</span>
+        <span className="mt-0.5 block truncate text-xs text-muted sm:text-sm">{detail}</span>
+      </span>
+      {ready && (
+        <ArrowRightIcon className="relative size-5 shrink-0 text-primary transition-transform duration-300 group-hover:translate-x-1" />
+      )}
+      {checking && <Spinner className="relative size-5 shrink-0 text-primary" />}
+    </button>
+  );
+}
+
+function PhotoCheckStatus({
+  check,
+  onChooseAgain,
+}: {
+  check: PhotoCheck;
   onChooseAgain: () => void;
 }) {
-  if (!hasPhoto) {
-    return (
-      <p className="mt-2 text-xs text-muted">
-        UGIS accepts pothole, garbage and sewage reports. The category is
-        detected from your photo.
-      </p>
-    );
-  }
-
-  if (check === "checking") {
-    return (
-      <p role="status" className="mt-3 flex items-center gap-2 text-sm text-muted">
-        <Spinner className="size-4 text-primary" />
-        Checking your photo&hellip;
-      </p>
-    );
-  }
-
-  if (check === "accepted") {
-    return (
-      <p role="status" className="animate-fade mt-3 flex items-center gap-2 text-sm font-medium text-secondary">
-        <CheckIcon className="size-4 shrink-0" />
-        {issueType ? `${ISSUE_LABELS[issueType]} detected.` : "Photo checked."} You
-        can adjust the details below.
-      </p>
-    );
-  }
-
   if (check === "rejected") {
     return (
       <div
@@ -486,23 +560,30 @@ function PhotoCheckStatus({
 
   if (check === "error") {
     return (
-      <div role="alert" className="animate-fade mt-3 text-sm">
-        <p>
-          Couldn&rsquo;t check the photo.{" "}
-          <button
-            type="button"
-            onClick={onRetry}
-            className="font-medium text-primary underline-offset-4 hover:underline"
-          >
-            Try again
-          </button>
-        </p>
-        <p className="mt-0.5 text-xs text-muted">
-          Or pick the category yourself below.
-        </p>
-      </div>
+      <p role="alert" className="animate-fade mt-2 text-xs text-muted">
+        Couldn&rsquo;t check the photo. Try again, or pick the category
+        yourself below.
+      </p>
     );
   }
 
   return null;
+}
+
+function SparkleIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.75}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden
+    >
+      <path d="M12 3.5l1.9 5.1 5.1 1.9-5.1 1.9L12 17.5l-1.9-5.1L5 10.5l5.1-1.9L12 3.5z" />
+      <path d="M19 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2z" />
+    </svg>
+  );
 }

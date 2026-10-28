@@ -16,7 +16,7 @@ const STAGES: { title: string; status: Status; items: string[] }[] = [
     title: "Live today",
     status: "live",
     items: [
-      "Photo reports for potholes, garbage, and sewage, checked on upload so off-topic photos can't be filed",
+      "Photo reports with one-tap “Fill with AI”, which checks the photo so only potholes, garbage, and sewage can be filed",
       "Live city map of reports, with clustering",
       "Geo-tagging and automatic ward routing",
       "Tracking codes (BLR-XXXXXX) from report to resolution",

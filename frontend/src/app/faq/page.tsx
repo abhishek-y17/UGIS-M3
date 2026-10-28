@@ -32,9 +32,9 @@ const GROUPS: {
     title: "Reporting an issue",
     items: [
       {
-        question: "How does the photo check work?",
+        question: "What does “Fill with AI” do?",
         answer:
-          "Add a photo and UGIS checks it straight away. If it shows a pothole, garbage, or sewage issue, the category and a short description are filled in for you, and you can edit them before submitting. A photo of anything else can't be submitted, which keeps the map free of junk reports.",
+          "Add a photo and tap Fill with AI. If the photo shows a pothole, garbage, or sewage issue, the category and a short description are filled in for you, and you can edit them before submitting. A photo of anything else can't be submitted, which keeps the map free of junk reports.",
       },
       {
         question: "What issue types can it classify?",
