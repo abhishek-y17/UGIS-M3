@@ -1329,6 +1329,11 @@ test.describe("issue selection", () => {
     await loginAsTestUser(page);
   });
 
+  test.use({
+    permissions: ["geolocation"],
+    geolocation: MG_ROAD,
+  });
+
   test("only the three reportable types are offered", async ({ page }) => {
     await page.goto("/report");
 
