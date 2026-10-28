@@ -1,6 +1,6 @@
 # UGIS — Deployment status and live links
 
-Last updated: 2026-10-09
+Last updated: 2026-10-29
 
 ## Product name
 
@@ -16,7 +16,7 @@ redirects the old name.
 | Web app (Vercel, alias) | https://ugis-civic.vercel.app |
 | Web app (Vercel, original domain) | https://ugis-xi.vercel.app |
 | Backend API (Render service `ugis-backend`) | https://ugis-backend.onrender.com — health: https://ugis-backend.onrender.com/api/health |
-| ML service (Render service `ugis-ml`) | https://ugis-ml.onrender.com — health: https://ugis-ml.onrender.com/health (reports the model name) |
+| ML service (Render service `ugis-ml`) | https://ugis-ml.onrender.com — health: https://ugis-ml.onrender.com/health (returns `{"status":"ok"}` only; the model name is no longer exposed) |
 | Database and Auth | Supabase project `gfakqqhhxdatxzuwauhh`, session pooler, port 5432. Flyway V1–V12 are applied and their checksums match the migration files in this repository. |
 | Source | https://github.com/abhishek-y17/UGIS-M3, deployed from branch `main` |
 
@@ -62,8 +62,50 @@ never in the repository. The full table with notes is in
   authenticated `/api/profile` call is accepted by the backend.
 - An occasional single 503 on a map request while Render wakes; a retry succeeds.
 
-Not yet verified: "Fill with AI" with a real photo, login with a real account,
-and Google sign-in (the provider is not configured in Supabase).
+Not yet verified: login with a real account, and Google sign-in (the provider
+is not configured in Supabase).
+
+## Demo patch (2026-10-28 → 2026-10-29, commits `7e14def` … `0521416`)
+
+What changed:
+
+- **Three reportable categories.** The report form offers Pothole, Garbage and
+  Sewage only. Drainage, Footpath and Other remain on the map, filters and
+  stats because earlier reports use them; the FAQ and Roadmap list drainage and
+  footpath as planned. No database, enum or migration change.
+- **Fill with AI is now a gate.** The ml-service returns a `status`:
+  `accepted` (one of the three, confidence ≥ `CLASSIFY_MIN_CONFIDENCE`, default
+  0.45), `rejected` (anything else; no title or description is returned), or
+  `error` (the photo could not be checked). Accepted descriptions that mention
+  things outside the issue (people, vehicles, signs …) are replaced with a
+  per-category template. The form keeps Submit locked until the photo is
+  accepted, or the check failed and the reporter picked a category.
+- **Visual pass.** One accent colour, warm-tinted shadows, a page backdrop (warm
+  glow and a fading grid at the top of each page), a reworked landing page,
+  quieter section labels, count-up stats, and a restyled Fill with AI bar.
+- **Fixed:** with reduced motion turned on (for example Windows with animation
+  effects off), whole landing sections stayed invisible. They now render.
+
+Verified before the push (local stack: Next dev server, ml-service, backend
+against Supabase):
+
+- ml-service unit tests 8/8; frontend typecheck, lint and production build clean.
+- Playwright on desktop Chrome and Pixel 7: 167 passed, 1 flaky (the photo-picker
+  preview test, passes on retry and 8/8 on its own). Not run on purpose: the two
+  tests that submit a real report, since they would write to the live database.
+- Real OpenAI checks: pothole and garbage seed photos accepted with issue-only
+  descriptions; the app icon and a non-civic image rejected with no text.
+- No horizontal overflow on 8 routes at 360 px, 390 px and 1440 px, light and dark.
+- Backend tests not run: they need a database and would write to Supabase; the
+  backend code is unchanged.
+
+Verified live after the push: the ml-service answers through
+`https://ugis-civic.vercel.app/ml/classify` with the new `status` field, and the
+backend answers through Vercel.
+
+The first Vercel deployment of this push was blocked ("Git author must have
+access to the project"). Cause: the GitHub login connection on the Vercel
+account; fixed in the Vercel dashboard, then redeployed.
 
 ## Known state and pending
 

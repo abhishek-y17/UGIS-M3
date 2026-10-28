@@ -233,6 +233,9 @@ read off a phone screen can't be mistyped.
 
 `issueType` is one of `POTHOLE`, `GARBAGE`, `SEWAGE`, `DRAINAGE`,
 `FOOTPATH`, `OTHER`. `status` is `REPORTED`, `IN_PROGRESS`, or `RESOLVED`.
+The API and database still accept all six, but the report form only files the
+three reportable types (`POTHOLE`, `GARBAGE`, `SEWAGE`); the other three exist
+only on earlier reports.
 
 Errors return a consistent shape, with `fieldErrors` present on validation
 failures:
@@ -313,7 +316,11 @@ read a hue from anyway.
 
 The palette lives in one place, `frontend/src/lib/issueStyle.ts`, shared by the
 map layers and the legend so a legend entry cannot disagree with the pin it
-describes. The OpenAI classifier maps its output straight onto these keys.
+describes.
+
+New reports can only be Pothole, Garbage or Sewage. Drainage, Footpath and
+Other stay on the map and in the filters because earlier reports use them; they
+are planned to return as reportable categories (see the in-app Roadmap).
 
 Status moved to the pin's stroke when type took over the fill — green for
 resolved, blue for in progress, white for reported.
@@ -599,9 +606,14 @@ actions behind a real account, with a real `ROLE_ADMIN` check replacing the
 old shared admin key. Installable as a PWA.
 
 The app is **deployed** (Vercel frontend, Render backend and ML service, Supabase
-database and Auth); see [docs/STATUS.md](docs/STATUS.md). Photo reports can be
-drafted with **Fill with AI**, an AI-assisted classification step in the
-ml-service that the reporter can always edit.
+database and Auth); see [docs/STATUS.md](docs/STATUS.md).
+
+**Fill with AI** is the photo check on the report form. The ml-service decides
+whether the photo shows a pothole, garbage or sewage issue. If it does, the
+category and a one-line description of the issue are filled in (the reporter
+can edit both). If it doesn't, the report cannot be submitted. If the check
+itself fails, the reporter can retry or pick one of the three categories by
+hand. Submit stays locked until one of those has happened.
 
 **Redis (0.1.4)** was never installed — nothing needs it, and the leaderboard
 was built on SQL deliberately (D-56).

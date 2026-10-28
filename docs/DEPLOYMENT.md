@@ -112,7 +112,7 @@ Supabase security and the running service does not need it.
     - `OPENAI_MODEL` — optional; leave out to use `gpt-5.4-nano`.
 11. **Create Web Service.** Wait for "Live".
 12. The service URL is `https://ugis-ml.onrender.com`. You need it in 2c.
-13. Open `https://ugis-ml.onrender.com/health`. Healthy: `{"status":"ok","model":"gpt-5.4-nano"}`.
+13. Open `https://ugis-ml.onrender.com/health`. Healthy: `{"status":"ok"}`.
 
 ### 2b. Render service `ugis-backend`
 
@@ -233,7 +233,7 @@ Render free services sleep after about 15 minutes idle; the first request after 
 
 | Open | Healthy response |
 |---|---|
-| `https://ugis-ml.onrender.com/health` | `{"status":"ok","model":"gpt-5.4-nano"}` (or your `OPENAI_MODEL`) |
+| `https://ugis-ml.onrender.com/health` | `{"status":"ok"}` |
 | `https://ugis-backend.onrender.com/api/health` | `{"status":"UP","service":"ugis-backend","timestamp":"…"}` |
 | `https://ugis-backend.onrender.com/api/complaints/stats` | JSON with `total`, `reported`, `inProgress`, `resolved` (300 total on the current data) |
 | `https://ugis-xi.vercel.app/api/health` | The same `UP` JSON as the backend. This proves the Vercel → backend proxy works. |
@@ -242,7 +242,10 @@ Render free services sleep after about 15 minutes idle; the first request after 
 | `https://ugis-xi.vercel.app/map` | Map with report pins and a non-zero report count |
 | `https://ugis-xi.vercel.app/login` | Log in form with email, Google and phone buttons |
 
-Then, logged in: **Report** → add a photo → **Fill with AI** fills the form.
+Then, logged in: **Report** → add a photo of a pothole, garbage or sewage →
+**Fill with AI** fills the category and description. A photo of anything else
+shows "This photo doesn't show a pothole, garbage or sewage issue" and Submit
+stays locked.
 
 If a request is slow the first time, that is the free instances waking up; try
 again after a minute.
@@ -275,8 +278,8 @@ again after a minute.
 - **Backend log: `Tenant or user not found`.** `DB_USERNAME` is wrong. It must
   be `postgres.<project-ref>`, not just `postgres`.
 - **Backend log: `password authentication failed`.** `DB_PASSWORD` is wrong.
-- **"Fill with AI" says the classifier is unavailable / needs manual review.**
-  The ml-service could not reach OpenAI. On the `ugis-ml` Render logs look for
+- **"Fill with AI" says "Couldn't check the photo".**
+  The ml-service returned `status: error`, usually because it could not reach OpenAI. On the `ugis-ml` Render logs look for
   `OpenAI classification failed`. Usual causes: `OPENAI_API_KEY` missing or
   wrong, no credit on the OpenAI account, or `OPENAI_MODEL` set to a model your
   account cannot use.
@@ -284,6 +287,12 @@ again after a minute.
   section 1.
 - **Build fails on Vercel after changing `INTERNAL_API_URL` / `INTERNAL_ML_URL`
   but the old URL is still used.** These are build-time values; redeploy.
+- **Vercel blocks a deployment: "Git author … must have access to the project
+  on Vercel".** The push reached GitHub but Vercel did not build it, so the live
+  site keeps the previous frontend while Render already runs the new backend and
+  ml-service. Reconnect the GitHub login on the Vercel account (Account
+  Settings → Authentication), then redeploy `main`. Check with
+  `gh api repos/abhishek-y17/UGIS-M3/commits/<sha>/statuses`.
 
 ## 6. Local development reminder
 

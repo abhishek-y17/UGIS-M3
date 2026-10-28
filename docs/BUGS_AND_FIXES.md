@@ -154,3 +154,52 @@ touched at all; it remains RESOLVED, exactly as it genuinely was cleaned.
 - Manual: `GET /api/complaints/BLR-2DWQAD` confirmed to return `wardLabel`; `/api/complaints/mine`
   and `/api/cleanups/mine` confirmed to require auth (401 with no token); `/api/leaderboard`
   confirmed reachable with no token and to no longer list the admin account after cleanup.
+
+---
+
+# Demo patch round (2026-10-28 → 2026-10-29)
+
+## 1. Landing sections invisible with reduced motion
+
+**Symptom:** with the OS "reduce motion" setting on (Windows: animation effects
+off), the Proof loop, the "From spot to fix" scene, Explore and Recent reports
+rendered as blank space.
+
+**Root cause:** the server cannot know the preference, so it renders the
+animated `hidden` state (`opacity: 0`). On the client, the reduced-motion
+variants were empty objects, so nothing ever animated the inline style away.
+`LandingActionScene` had the same problem through `initial={false}`.
+
+**Fix:** reduced motion now resolves to real, fully visible `hidden` and `show`
+states (`frontend/src/lib/motion.ts`), and `LandingActionScene` uses the shared
+variants.
+
+## 2. Any photo could be filed, and the form echoed what was in it
+
+**Symptom:** "Fill with AI" accepted any photo and wrote the model's description
+of the scene (people, objects) into the report.
+
+**Fix:** the ml-service returns `accepted` / `rejected` / `error`, never returns
+text for rejected photos, and swaps off-topic descriptions for templates. The
+form keeps Submit locked until the photo is accepted (or the check failed and a
+category was picked by hand). Only Pothole, Garbage and Sewage are offered.
+
+## 3. Stale e2e test
+
+`home renders and links into both flows` clicked a "Track a report" link the
+landing page never had, so it timed out on every run. It now follows the nav's
+Track link.
+
+## 4. Local backend refused to start (`ClassFormatError`)
+
+`backend/target/` held a corrupt `CleanupParticipant.class` ("Invalid method Code
+length 0"). Build output only; `mvnw clean spring-boot:run` fixed it. No source
+change.
+
+## 5. Vercel did not deploy the push
+
+The GitHub commit status said "Git author abhishek-y17 must have access to the
+project on Vercel". The live site kept the old frontend while Render deployed
+the new ml-service. Cause: the GitHub login connection on the Vercel account.
+Fixed in the Vercel dashboard; see `docs/DEPLOYMENT.md` → common errors.
+
