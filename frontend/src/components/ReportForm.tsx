@@ -459,7 +459,7 @@ function PhotoCheckStatus({
     return (
       <div
         role="alert"
-        className="animate-pop mt-3 flex items-start gap-3 rounded-xl border border-primary/30 bg-primary-soft p-3.5"
+        className="animate-shake mt-3 flex items-start gap-3 rounded-xl border border-primary/30 bg-primary-soft p-3.5"
       >
         <span className="mt-0.5 shrink-0 text-primary">
           <AlertIcon className="size-5" />

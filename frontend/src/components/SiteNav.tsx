@@ -123,7 +123,7 @@ export function TopNav() {
               <span
                 // Outside the button's rounded fill so it reads as a marker on
                 // the nav rather than as part of the CTA itself.
-                className="absolute inset-x-2 -bottom-[7px] h-[3px] rounded-full bg-primary"
+                className="animate-marker absolute inset-x-2 -bottom-[7px] h-[3px] rounded-full bg-primary"
                 aria-hidden
               />
             )}
@@ -182,7 +182,7 @@ function Tab({ href, label, icon: Icon, active }: NavItem & { active: boolean })
       >
         {active && (
           <span
-            className="absolute inset-x-5 top-0 h-[3px] rounded-full bg-primary"
+            className="animate-marker absolute inset-x-5 top-0 h-[3px] rounded-full bg-primary"
             aria-hidden
           />
         )}

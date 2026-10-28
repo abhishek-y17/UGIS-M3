@@ -1,12 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type ComponentProps, type ReactNode } from "react";
-import { motion, useReducedMotion } from "motion/react";
+import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { animate, motion, useInView, useReducedMotion } from "motion/react";
 
-import { EyeIcon, EyeOffIcon } from "@/components/icons";
+import { ArrowRightIcon, EyeIcon, EyeOffIcon } from "@/components/icons";
 import type { ComplaintStatus } from "@/lib/api";
-import { useMotionVariants } from "@/lib/motion";
+import { EASE_OUT, useMotionVariants } from "@/lib/motion";
 import { cx, inputClass, StatusPill } from "./ui-styles";
 
 /**
@@ -152,7 +152,7 @@ export function FeatureCard({
           )}
         >
           {cta}
-          <span aria-hidden>{"->"}</span>
+          <ArrowRightIcon className="size-4" />
         </span>
       )}
     </>
@@ -317,3 +317,34 @@ export function PasswordInput({
   );
 }
 
+/**
+ * A number that counts up from zero the first time it scrolls into view.
+ *
+ * The server renders the final value, so it is right without JavaScript and
+ * for reduced-motion users; the count only replays it on the client.
+ */
+export function CountUp({ value, className }: { value: number; className?: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const inView = useInView(ref, { once: true });
+  const reduce = useReducedMotion();
+  const format = (n: number) => Math.round(n).toLocaleString("en-IN");
+
+  useEffect(() => {
+    const node = ref.current;
+    if (!node || !inView || reduce || value <= 0) return;
+    const controls = animate(0, value, {
+      duration: Math.min(1.4, 0.6 + value / 400),
+      ease: EASE_OUT,
+      onUpdate: (latest) => {
+        node.textContent = format(latest);
+      },
+    });
+    return () => controls.stop();
+  }, [inView, reduce, value]);
+
+  return (
+    <span ref={ref} className={className}>
+      {format(value)}
+    </span>
+  );
+}
