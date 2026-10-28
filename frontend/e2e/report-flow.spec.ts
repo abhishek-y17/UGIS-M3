@@ -30,6 +30,32 @@ async function confirmLocation(page: Page) {
 /** The report form's photo input, kept as a fixture path in one place. */
 const PHOTO_FIXTURE = "e2e/fixtures/issue-photo.jpg";
 
+/**
+ * Stubs the photo check. The form only lets a photo checked as pothole,
+ * garbage or sewage through, and the real check calls an external model.
+ */
+async function mockPhotoCheck(
+  page: Page,
+  status: "accepted" | "rejected" | "error",
+  issueType: "POTHOLE" | "GARBAGE" | "SEWAGE" | "OTHER" = "OTHER",
+) {
+  await page.route("**/ml/classify", (route) =>
+    route.fulfill({
+      json: {
+        status,
+        issueType,
+        severity: "medium",
+        confidence: status === "accepted" ? 0.9 : 0.1,
+        title: "",
+        description:
+          status === "accepted" ? "Pothole on the road surface, unsafe for two-wheelers." : "",
+        suggestedDepartment: "BBMP Roads",
+        needsManualReview: status !== "accepted",
+      },
+    }),
+  );
+}
+
 /** The slice of the MapLibre instance the map tests assert against. */
 type MapHandle = {
   isStyleLoaded(): boolean;
@@ -362,12 +388,6 @@ test.describe("full report → track loop", () => {
     await expect(page.getByText("12.9756, 77.6068")).toBeVisible();
     await confirmLocation(page);
 
-    await page.getByRole("button", { name: "Garbage" }).click();
-    await expect(page.getByRole("button", { name: "Garbage" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-
     // Content fills the viewport rather than sitting in a narrow ribbon.
     await expect(page.locator(".container-page").first()).toBeVisible();
 
@@ -376,8 +396,15 @@ test.describe("full report → track loop", () => {
     await page.getByLabel("Describe the issue").fill(description);
     await page.getByLabel("Nearest landmark").fill("Near the park gate");
 
+    // The checked photo picks the category; the typed description is kept.
+    await mockPhotoCheck(page, "accepted", "GARBAGE");
     await page.locator("#photo-gallery").setInputFiles(PHOTO_FIXTURE);
     await expect(page.getByAltText("The photo you selected")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Garbage" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await expect(page.getByLabel("Describe the issue")).toHaveValue(description);
 
     await page.getByRole("button", { name: "Submit report" }).click();
 
@@ -437,8 +464,7 @@ test.describe("full report → track loop", () => {
 
     await page.goto("/report");
     await confirmLocation(page);
-
-    await page.getByRole("button", { name: "Pothole" }).click();
+    await mockPhotoCheck(page, "accepted", "POTHOLE");
 
     const description =
       "End-to-end test report: photo pipeline check, a pothole with a photo attached.";
@@ -480,8 +506,12 @@ test.describe("full report → track loop", () => {
   }) => {
     await page.goto("/report");
     await confirmLocation(page);
-    await page.getByRole("button", { name: "Pothole" }).click();
+    await mockPhotoCheck(page, "accepted", "POTHOLE");
     await page.locator("#photo-gallery").setInputFiles(PHOTO_FIXTURE);
+    await expect(page.getByRole("button", { name: "Pothole" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
 
     // Everything else is valid — only the description is too short.
     await page.getByLabel("Describe the issue").fill("short");
@@ -701,6 +731,7 @@ test.describe("location picker", () => {
     await page
       .getByLabel("Describe the issue")
       .fill("The geocoder is down and this report must still go through.");
+    await mockPhotoCheck(page, "accepted", "POTHOLE");
     await page.locator("#photo-gallery").setInputFiles(PHOTO_FIXTURE);
     await expect(page.getByRole("button", { name: "Submit report" })).toBeEnabled();
   });
@@ -859,7 +890,12 @@ test.describe("location picker", () => {
     await page
       .getByLabel("Describe the issue")
       .fill("A long enough description to pass validation checks.");
+    await mockPhotoCheck(page, "accepted", "POTHOLE");
     await page.locator("#photo-gallery").setInputFiles(PHOTO_FIXTURE);
+    await expect(page.getByRole("button", { name: "Pothole" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
 
     await expect(
       page.getByRole("button", { name: "Submit report" }),
@@ -1288,7 +1324,18 @@ test.describe("issue selection", () => {
     await loginAsTestUser(page);
   });
 
-  test("tapping a type selects it and deselects the previous", async ({
+  test("only the three reportable types are offered", async ({ page }) => {
+    await page.goto("/report");
+
+    for (const name of ["Pothole", "Garbage", "Sewage"]) {
+      await expect(page.getByRole("button", { name, exact: true })).toBeVisible();
+    }
+    for (const name of ["Drainage", "Footpath", "Other"]) {
+      await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
+    }
+  });
+
+  test("the checked photo selects a type, and the reporter can switch", async ({
     page,
   }) => {
     await page.goto("/report");
@@ -1296,18 +1343,67 @@ test.describe("issue selection", () => {
     const pothole = page.getByRole("button", { name: "Pothole" });
     const garbage = page.getByRole("button", { name: "Garbage" });
 
+    // Nothing can be picked before the photo is checked.
+    await expect(pothole).toBeDisabled();
+
+    await mockPhotoCheck(page, "accepted", "POTHOLE");
+    await page.locator("#photo-gallery").setInputFiles(PHOTO_FIXTURE);
     await expect(pothole).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByText("Pothole detected.")).toBeVisible();
+    await expect(page.getByLabel("Describe the issue")).toHaveValue(
+      "Pothole on the road surface, unsafe for two-wheelers.",
+    );
 
     await garbage.click();
     await expect(garbage).toHaveAttribute("aria-pressed", "true");
     await expect(pothole).toHaveAttribute("aria-pressed", "false");
   });
 
+  test("a photo of something else blocks submission", async ({ page }) => {
+    await page.goto("/report");
+    await confirmLocation(page);
+    await page
+      .getByLabel("Describe the issue")
+      .fill("A long enough description to pass validation checks.");
+
+    await mockPhotoCheck(page, "rejected");
+    await page.locator("#photo-gallery").setInputFiles(PHOTO_FIXTURE);
+
+    await expect(
+      alerts(page).filter({ hasText: /pothole, garbage or sewage issue/i }),
+    ).toBeVisible();
+    await expect(page.getByRole("button", { name: "Pothole" })).toBeDisabled();
+    await expect(
+      page.getByRole("button", { name: "Submit report" }),
+    ).toBeDisabled();
+
+    // Choosing again clears the photo for a fresh pick.
+    await page.getByRole("button", { name: "Choose another photo" }).click();
+    await expect(page.getByAltText("The photo you selected")).toHaveCount(0);
+  });
+
+  test("a failed check offers a retry and a manual pick", async ({ page }) => {
+    await page.goto("/report");
+    await confirmLocation(page);
+    await page
+      .getByLabel("Describe the issue")
+      .fill("A long enough description to pass validation checks.");
+
+    await mockPhotoCheck(page, "error");
+    await page.locator("#photo-gallery").setInputFiles(PHOTO_FIXTURE);
+    await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+
+    const submit = page.getByRole("button", { name: "Submit report" });
+    await expect(submit).toBeDisabled();
+    await page.getByRole("button", { name: "Sewage" }).click();
+    await expect(submit).toBeEnabled();
+  });
+
   test("issue tiles are comfortable thumb targets", async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 640 });
     await page.goto("/report");
 
-    for (const name of ["Pothole", "Garbage", "Other"]) {
+    for (const name of ["Pothole", "Garbage", "Sewage"]) {
       const box = await page.getByRole("button", { name }).boundingBox();
       expect(box!.height, `${name} tile too short`).toBeGreaterThanOrEqual(48);
     }
