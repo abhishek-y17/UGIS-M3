@@ -102,11 +102,6 @@ export default function Home() {
     <div className="container-page">
       <ScrollTopOnLoad />
       <section className="relative isolate grid items-center gap-8 py-10 sm:py-14 lg:grid-cols-12 lg:gap-14 lg:pb-20 lg:pt-20 xl:pt-24">
-        {/* A faint street grid behind the right column, fading out at the edges. */}
-        <div
-          aria-hidden
-          className="pointer-events-none absolute -inset-y-6 right-0 -z-10 hidden w-[55%] bg-[linear-gradient(90deg,color-mix(in_oklab,var(--border)_70%,transparent)_1px,transparent_1px),linear-gradient(0deg,color-mix(in_oklab,var(--border)_70%,transparent)_1px,transparent_1px)] bg-[size:48px_48px] [mask-image:radial-gradient(ellipse_70%_60%_at_60%_45%,black,transparent_75%)] lg:block"
-        />
         <div className="stagger lg:col-span-7 xl:col-span-7">
           <p className="flex items-center gap-2 text-sm font-medium text-primary sm:text-base">
             <span className="h-px w-6 bg-primary" aria-hidden />
@@ -173,7 +168,7 @@ export default function Home() {
 
       <RevealGroup
         as="section"
-        className="grid gap-8 border-t border-border pb-16 pt-8 sm:grid-cols-3 sm:gap-6 lg:gap-12 lg:pb-24 lg:pt-10"
+        className="grid gap-7 border-t border-border pb-14 pt-7 sm:grid-cols-3 sm:gap-6 sm:pb-16 sm:pt-8 lg:gap-12 lg:pb-24 lg:pt-10"
       >
         {STEPS.map((step, index) => (
           <RevealItem key={step.title} className="group relative">
@@ -186,7 +181,7 @@ export default function Home() {
                 {step.icon}
               </span>
             </div>
-            <h3 className="mt-5 text-lg font-semibold tracking-tight sm:text-xl">
+            <h3 className="mt-3 text-lg font-semibold tracking-tight sm:mt-5 sm:text-xl">
               {step.title}
             </h3>
             <p className="mt-2 max-w-sm text-sm leading-relaxed text-muted sm:text-base">

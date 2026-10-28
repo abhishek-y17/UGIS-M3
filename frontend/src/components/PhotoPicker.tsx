@@ -131,7 +131,7 @@ export function PhotoPicker({
 
   const tile =
     "flex flex-1 cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl " +
-    "border-2 border-dashed border-border px-4 py-7 text-center transition-all duration-200 " +
+    "border-2 border-dashed border-border bg-surface/85 px-4 py-7 text-center transition-all duration-200 " +
     "hover:border-primary/50 hover:bg-primary-soft/40 active:scale-[0.99] " +
     "has-[:focus-visible]:border-primary has-[:focus-visible]:ring-4 has-[:focus-visible]:ring-[var(--ring)]";
 

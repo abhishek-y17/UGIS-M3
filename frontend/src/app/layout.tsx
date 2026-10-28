@@ -78,8 +78,13 @@ export default function RootLayout({
           never sees a flash of dark (or the reverse). Must stay inline and
           synchronous — next/script defers, which would reintroduce the flash.
         */}
+        <div aria-hidden className="app-backdrop">
+          <span className="app-glow" />
+          <span className="app-grid" />
+        </div>
+
         <AuthProvider>
-          <header className="sticky top-0 z-30 border-b border-border bg-background/80 backdrop-blur-md">
+          <header className="sticky top-0 z-30 border-b border-border/70 bg-background/70 backdrop-blur-xl backdrop-saturate-150">
             <nav
               aria-label="Site"
               className="container-page flex h-14 items-center justify-between sm:h-16"
