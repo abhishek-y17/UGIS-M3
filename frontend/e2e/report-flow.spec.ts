@@ -116,7 +116,8 @@ test.describe("navigation and static routes", () => {
     ).toBeVisible();
 
     await page.goto("/");
-    await page.getByRole("link", { name: "Track a report" }).first().click();
+    // The landing page has no dedicated tracking link; the nav's Track does it.
+    await page.getByRole("link", { name: "Track", exact: true }).first().click();
     await expect(page).toHaveURL(/\/track$/);
 
     expect(problems, problems.join("\n")).toEqual([]);
