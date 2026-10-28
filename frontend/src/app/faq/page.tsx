@@ -32,14 +32,14 @@ const GROUPS: {
     title: "Reporting an issue",
     items: [
       {
-        question: "What does “Fill with AI” do?",
+        question: "How does the photo check work?",
         answer:
-          "Snap a photo and tap Fill with AI. AI-assisted classification reads the image and drafts the whole report — issue type, severity, title, description, and suggested department. You can edit anything before submitting.",
+          "Add a photo and UGIS checks it straight away. If it shows a pothole, garbage, or sewage issue, the category and a short description are filled in for you, and you can edit them before submitting. A photo of anything else can't be submitted, which keeps the map free of junk reports.",
       },
       {
         question: "What issue types can it classify?",
         answer:
-          "Pothole, garbage dump, sewage, drainage, footpath, and a catch-all “other.”",
+          "Three today: potholes, garbage, and sewage. Drainage and footpath reports are planned next; you may see a few of them on the map from earlier test data.",
       },
       {
         question: "What happens after I submit a report?",
@@ -82,9 +82,9 @@ const GROUPS: {
     title: "Under the hood",
     items: [
       {
-        question: "How does Fill with AI work?",
+        question: "What happens to my photo during the check?",
         answer:
-          "It uses AI-assisted classification: your photo is sent to our server, which asks a vision model to suggest the issue type, severity and a short description. The suggestion is only a draft; you can change it before submitting.",
+          "Your photo is sent to our server, where an image classifier decides whether it shows one of the three supported issues and suggests the category, severity, and a short description of the issue. The suggestion is only a draft; you can change it before submitting.",
       },
       {
         question: "What's the tech stack?",

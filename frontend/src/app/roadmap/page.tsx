@@ -16,7 +16,7 @@ const STAGES: { title: string; status: Status; items: string[] }[] = [
     title: "Live today",
     status: "live",
     items: [
-      "Photo report with one-tap “Fill with AI” (AI-assisted classification drafts the whole complaint)",
+      "Photo reports for potholes, garbage, and sewage, checked on upload so off-topic photos can't be filed",
       "Live city map of reports, with clustering",
       "Geo-tagging and automatic ward routing",
       "Tracking codes (BLR-XXXXXX) from report to resolution",
@@ -30,6 +30,7 @@ const STAGES: { title: string; status: Status; items: string[] }[] = [
     title: "Next",
     status: "next",
     items: [
+      "Drainage and footpath report categories",
       "Push notifications on status changes",
       "Integration hooks for real municipal complaint systems",
       "A richer admin review queue for cleanup proofs",

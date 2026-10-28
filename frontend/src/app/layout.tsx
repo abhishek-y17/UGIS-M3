@@ -16,7 +16,7 @@ export const metadata: Metadata = {
     template: "%s · UGIS",
   },
   description:
-    "Photograph a pothole, garbage pile, or broken footpath, submit it with your location, and track it to resolution.",
+    "Photograph a pothole, garbage pile, or sewage overflow, submit it with your location, and track it to resolution.",
   applicationName: "UGIS",
   icons: {
     icon: [{ url: "/ugis-mark.svg", type: "image/svg+xml" }],

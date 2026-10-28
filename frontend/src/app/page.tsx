@@ -40,7 +40,7 @@ const STEPS = [
   {
     icon: <CameraIcon />,
     title: "Photograph it",
-    body: "Capture the pothole, garbage pile, broken footpath, or water leak from your phone.",
+    body: "Capture the pothole, garbage pile, or sewage overflow from your phone.",
   },
   {
     icon: <PinIcon />,
