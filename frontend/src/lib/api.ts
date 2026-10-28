@@ -279,7 +279,22 @@ export function uploadComplaintPhoto(
   );
 }
 
+/**
+ * `accepted`: the photo shows one of the reportable issues (REPORTABLE_ISSUES).
+ * `rejected`: the photo was checked and shows something else - it can't be filed.
+ * `error`: the photo couldn't be checked at all (service down, bad upload).
+ */
+export type ClassificationStatus = "accepted" | "rejected" | "error";
+
+/** The categories a citizen can file today; the rest are legacy map data. */
+export const REPORTABLE_ISSUES: IssueType[] = ["POTHOLE", "GARBAGE", "SEWAGE"];
+
+export function isReportableIssue(value: unknown): value is IssueType {
+  return REPORTABLE_ISSUES.includes(value as IssueType);
+}
+
 export type Classification = {
+  status: ClassificationStatus;
   issueType: IssueType;
   severity: "low" | "medium" | "high";
   confidence: number;
@@ -301,13 +316,6 @@ const CLASSIFICATION_ISSUES: Record<string, IssueType> = {
   pothole: "POTHOLE",
   sewage_issue: "SEWAGE",
   sewage: "SEWAGE",
-  drainage_issue: "DRAINAGE",
-  drainage: "DRAINAGE",
-  footpath_issue: "FOOTPATH",
-  footpath: "FOOTPATH",
-  sidewalk: "FOOTPATH",
-  other: "OTHER",
-  unclear: "OTHER",
 };
 
 function normalizeClassificationIssue(value: unknown): IssueType {
@@ -320,23 +328,34 @@ function normalizeClassificationSeverity(value: unknown): Classification["severi
   return severity === "medium" || severity === "high" ? severity : "low";
 }
 
+function normalizeClassificationStatus(
+  value: RawClassification,
+  issueType: IssueType,
+): ClassificationStatus {
+  if (value.status === "accepted" || value.status === "rejected" || value.status === "error") {
+    // Never trust "accepted" for a category the form can't file.
+    return value.status === "accepted" && !isReportableIssue(issueType)
+      ? "rejected"
+      : value.status;
+  }
+  return isReportableIssue(issueType) ? "accepted" : "rejected";
+}
+
 function normalizeClassification(value: RawClassification): Classification {
   const issueType = normalizeClassificationIssue(value.issueType ?? value.issue_type);
-  const description = String(value.description ?? "").trim();
+  const status = normalizeClassificationStatus(value, issueType);
   return {
+    status,
     issueType,
     severity: normalizeClassificationSeverity(value.severity),
     confidence: typeof value.confidence === "number" ? value.confidence : 0,
-    title: String(value.title ?? "Manual review needed").trim(),
-    description:
-      description.length >= 10
-        ? description
-        : "We could not confidently classify this image, but you can still submit the report for manual review.",
+    title: status === "accepted" ? String(value.title ?? "").trim() : "",
+    // Only an accepted photo's description is ever shown to the citizen.
+    description: status === "accepted" ? String(value.description ?? "").trim() : "",
     suggestedDepartment: String(
       value.suggestedDepartment ?? value.suggested_department ?? "General Municipal Services",
     ).trim(),
-    needsManualReview:
-      value.needsManualReview ?? value.needs_manual_review ?? issueType === "OTHER",
+    needsManualReview: status !== "accepted",
   };
 }
 

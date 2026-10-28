@@ -7,6 +7,8 @@ import {
   ApiError,
   classifyPhoto,
   createComplaint,
+  isReportableIssue,
+  REPORTABLE_ISSUES,
   type IssueType,
 } from "@/lib/api";
 import { authHref } from "@/lib/authRedirect";
@@ -33,17 +35,17 @@ import {
   Spinner,
 } from "./ui-styles";
 
-const ISSUE_ORDER: IssueType[] = [
-  "POTHOLE",
-  "GARBAGE",
-  "SEWAGE",
-  "DRAINAGE",
-  "FOOTPATH",
-  "OTHER",
-];
-
 const MIN_DESCRIPTION = 10;
 const MAX_DESCRIPTION = 2000;
+/** Covers a cold start of the photo-check service; past this, offer a retry. */
+const CHECK_TIMEOUT_MS = 45_000;
+
+/**
+ * The photo gates the report: only a photo checked as one of
+ * REPORTABLE_ISSUES can be filed. `error` means the check itself failed, so
+ * the citizen may pick the category by hand rather than being stuck.
+ */
+type PhotoCheck = "idle" | "checking" | "accepted" | "rejected" | "error";
 
 type Submitting =
   | { phase: "idle" }
@@ -61,8 +63,12 @@ export function ReportForm() {
   const [coords, setCoords] = useState<Coords | null>(null);
   const [locationPickerKey, setLocationPickerKey] = useState(0);
   const [photo, setPhoto] = useState<File | null>(null);
-  const [aiStatus, setAiStatus] = useState<"idle" | "analyzing" | "done" | "error">("idle");
-  const [aiMsg, setAiMsg] = useState<string | null>(null);
+  const [photoPickerKey, setPhotoPickerKey] = useState(0);
+  const [check, setCheck] = useState<PhotoCheck>("idle");
+  /** Bumped per check; a response for a replaced photo is dropped. */
+  const checkTokenRef = useRef(0);
+  /** The last description we filled in, so we never overwrite the citizen's own text. */
+  const autoDescriptionRef = useRef("");
 
   const [submitting, setSubmitting] = useState<Submitting>({ phase: "idle" });
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -71,6 +77,8 @@ export function ReportForm() {
   const resumeAttemptedRef = useRef(false);
 
   const busy = submitting.phase !== "idle";
+  const canPickIssue = check === "accepted" || check === "error";
+  const photoCleared = check === "accepted" || (check === "error" && Boolean(issueType));
 
   function currentDraft() {
     return {
@@ -83,7 +91,10 @@ export function ReportForm() {
   }
 
   function applyDraft(draft: ReportDraft) {
-    setIssueType(draft.issueType);
+    // A saved draft already passed the photo check before it was stored.
+    const reportable = isReportableIssue(draft.issueType);
+    setIssueType(reportable ? draft.issueType : null);
+    setCheck(reportable ? "accepted" : "idle");
     setDescription(draft.description);
     setAddressText(draft.addressText);
     setCoords(draft.coords);
@@ -97,11 +108,15 @@ export function ReportForm() {
     },
   ) {
     const errors: Record<string, string> = {};
-    if (!draft.issueType) {
-      errors.issueType = "Select the kind of issue you're reporting.";
-    }
     if (!draft.photo) {
       errors.photo = "A photo is required to report an issue.";
+    } else if (check === "rejected") {
+      errors.photo = "This photo doesn't show a pothole, garbage or sewage issue.";
+    } else if (check === "checking") {
+      errors.photo = "Still checking your photo.";
+    }
+    if (!draft.issueType || !isReportableIssue(draft.issueType)) {
+      errors.issueType = "Select the kind of issue you're reporting.";
     }
     const trimmed = draft.description.trim();
     if (trimmed.length < MIN_DESCRIPTION) {
@@ -172,21 +187,57 @@ export function ReportForm() {
     });
   }, [authLoading, resumeDraft, submitDraft, user]);
 
-  async function handleAiFill() {
-    if (!photo) return;
+  function fillDescription(text: string) {
+    setDescription((current) => {
+      if (current.trim() && current !== autoDescriptionRef.current) return current;
+      autoDescriptionRef.current = text;
+      return text;
+    });
+  }
 
-    setAiMsg(null);
-    setAiStatus("analyzing");
+  async function checkPhoto(file: File) {
+    const token = ++checkTokenRef.current;
+    setCheck("checking");
+    setIssueType(null);
+    setFieldErrors((errors) => {
+      const next = { ...errors };
+      delete next.photo;
+      delete next.issueType;
+      return next;
+    });
 
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), CHECK_TIMEOUT_MS);
     try {
-      const result = await classifyPhoto(photo);
-      setIssueType(result.issueType);
-      setDescription(result.description);
-      setAiStatus("done");
+      const result = await classifyPhoto(file, controller.signal);
+      if (checkTokenRef.current !== token) return;
+      if (result.status === "accepted") {
+        setIssueType(result.issueType);
+        if (result.description) fillDescription(result.description);
+      }
+      setCheck(result.status);
     } catch {
-      setAiStatus("error");
-      setAiMsg("Couldn't analyze the photo - please fill it in manually.");
+      if (checkTokenRef.current === token) setCheck("error");
+    } finally {
+      window.clearTimeout(timeout);
     }
+  }
+
+  function handlePhotoChange(file: File | null) {
+    setPhoto(file);
+    if (file) {
+      void checkPhoto(file);
+    } else {
+      checkTokenRef.current++;
+      setCheck("idle");
+      setIssueType(null);
+    }
+  }
+
+  function choosePhotoAgain() {
+    // Remounting the picker clears its preview and inputs.
+    setPhotoPickerKey((key) => key + 1);
+    handlePhotoChange(null);
   }
 
   async function handleSubmit(event: React.FormEvent) {
@@ -236,12 +287,33 @@ export function ReportForm() {
         )}
       </div>
 
-      <fieldset disabled={busy} className="space-y-2">
+      <div>
+        <span className="mb-1.5 block text-sm font-medium">
+          Photo <span className="text-muted">required</span>
+        </span>
+        <div className="[&_.mt-2.text-center]:hidden">
+          <PhotoPicker
+            key={photoPickerKey}
+            onChange={handlePhotoChange}
+            disabled={busy}
+          />
+        </div>
+        <FieldError>{fieldErrors.photo}</FieldError>
+        <PhotoCheckStatus
+          check={check}
+          hasPhoto={Boolean(photo)}
+          issueType={issueType}
+          onRetry={() => photo && void checkPhoto(photo)}
+          onChooseAgain={choosePhotoAgain}
+        />
+      </div>
+
+      <fieldset disabled={busy || !canPickIssue} className="space-y-2">
         <legend className="mb-2.5 text-sm font-medium">
           What kind of issue is it?
         </legend>
-        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-          {ISSUE_ORDER.map((type) => {
+        <div className="grid grid-cols-3 gap-2.5">
+          {REPORTABLE_ISSUES.map((type) => {
             const selected = issueType === type;
             return (
               <button
@@ -252,6 +324,7 @@ export function ReportForm() {
                 className={cx(
                   "flex min-h-14 items-center justify-center gap-2 rounded-xl border-2 px-3 py-3",
                   "text-sm font-medium transition-all duration-200 active:scale-[0.97]",
+                  "disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100",
                   selected
                     ? "border-primary bg-primary text-primary-contrast shadow-sm"
                     : "border-border bg-surface hover:border-primary/40 hover:bg-surface-muted",
@@ -265,60 +338,6 @@ export function ReportForm() {
         </div>
         <FieldError>{fieldErrors.issueType}</FieldError>
       </fieldset>
-
-      <div>
-        <span className="mb-1.5 block text-sm font-medium">
-          Photo <span className="text-muted">required</span>
-        </span>
-        <div className="[&_.mt-2.text-center]:hidden">
-          <PhotoPicker onChange={setPhoto} disabled={busy} />
-        </div>
-        <FieldError>{fieldErrors.photo}</FieldError>
-        <div className="mt-4">
-          <Button
-            type="button"
-            onClick={handleAiFill}
-            disabled={busy || !photo || aiStatus === "analyzing"}
-            size="lg"
-            className={cx(
-              "w-full sm:w-auto",
-              photo &&
-                "bg-gradient-to-r from-primary to-secondary text-white shadow-[var(--shadow-lift)] hover:brightness-105",
-            )}
-          >
-            {aiStatus === "analyzing" ? (
-              <>
-                <Spinner />
-                Reading the photo&hellip;
-              </>
-            ) : aiStatus === "done" ? (
-              <>
-                <CheckIcon className="size-5" />
-                Filled
-              </>
-            ) : (
-              <>
-                <SparkleIcon className="size-5" />
-                Fill with AI
-              </>
-            )}
-          </Button>
-
-          <div className="mt-2 min-h-[1.125rem] text-xs leading-tight">
-            {!photo ? (
-              <p className="text-muted">Add a photo first</p>
-            ) : aiStatus === "done" ? (
-              <p className="font-medium text-secondary">
-                Fields filled from your photo &mdash; edit anything below.
-              </p>
-            ) : aiStatus === "error" && aiMsg ? (
-              <p className="text-primary">{aiMsg}</p>
-            ) : null}
-          </div>
-
-          <p className="mt-1 text-xs text-muted">AI-assisted classification</p>
-        </div>
-      </div>
 
       <div>
         <span className="mb-1.5 block text-sm font-medium">Location</span>
@@ -380,7 +399,7 @@ export function ReportForm() {
         <Button
           type="submit"
           size="md"
-          disabled={busy || !photo || !coords}
+          disabled={busy || !photo || !coords || !photoCleared}
           className="w-full"
         >
           {busy && <Spinner />}
@@ -395,14 +414,95 @@ export function ReportForm() {
   );
 }
 
-function SparkleIcon({ className }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden className={className}>
-      <path d="M12 2.5l1.9 5.1a3 3 0 0 0 1.8 1.8L20.5 11l-4.8 1.8a3 3 0 0 0-1.8 1.8L12 19.5l-1.9-4.9a3 3 0 0 0-1.8-1.8L3.5 11l4.8-1.6a3 3 0 0 0 1.8-1.8L12 2.5z" />
-      <path
-        d="M18.5 14.5l.7 1.9 1.9.7-1.9.7-.7 1.9-.7-1.9-1.9-.7 1.9-.7.7-1.9z"
-        opacity="0.65"
-      />
-    </svg>
-  );
+function PhotoCheckStatus({
+  check,
+  hasPhoto,
+  issueType,
+  onRetry,
+  onChooseAgain,
+}: {
+  check: PhotoCheck;
+  hasPhoto: boolean;
+  issueType: IssueType | null;
+  onRetry: () => void;
+  onChooseAgain: () => void;
+}) {
+  if (!hasPhoto) {
+    return (
+      <p className="mt-2 text-xs text-muted">
+        UGIS accepts pothole, garbage and sewage reports. The category is
+        detected from your photo.
+      </p>
+    );
+  }
+
+  if (check === "checking") {
+    return (
+      <p role="status" className="mt-3 flex items-center gap-2 text-sm text-muted">
+        <Spinner className="size-4 text-primary" />
+        Checking your photo&hellip;
+      </p>
+    );
+  }
+
+  if (check === "accepted") {
+    return (
+      <p role="status" className="animate-fade mt-3 flex items-center gap-2 text-sm font-medium text-secondary">
+        <CheckIcon className="size-4 shrink-0" />
+        {issueType ? `${ISSUE_LABELS[issueType]} detected.` : "Photo checked."} You
+        can adjust the details below.
+      </p>
+    );
+  }
+
+  if (check === "rejected") {
+    return (
+      <div
+        role="alert"
+        className="animate-pop mt-3 flex items-start gap-3 rounded-xl border border-primary/30 bg-primary-soft p-3.5"
+      >
+        <span className="mt-0.5 shrink-0 text-primary">
+          <AlertIcon className="size-5" />
+        </span>
+        <div className="text-sm">
+          <p className="font-medium">
+            This photo doesn&rsquo;t show a pothole, garbage or sewage issue.
+          </p>
+          <p className="mt-0.5 text-muted">
+            UGIS only accepts these three for now. Take a clear photo of the
+            problem itself.
+          </p>
+          <button
+            type="button"
+            onClick={onChooseAgain}
+            className="mt-2 font-medium text-primary underline-offset-4 hover:underline"
+          >
+            Choose another photo
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (check === "error") {
+    return (
+      <div role="alert" className="animate-fade mt-3 text-sm">
+        <p>
+          Couldn&rsquo;t check the photo.{" "}
+          <button
+            type="button"
+            onClick={onRetry}
+            className="font-medium text-primary underline-offset-4 hover:underline"
+          >
+            Try again
+          </button>
+        </p>
+        <p className="mt-0.5 text-xs text-muted">
+          Or pick the category yourself below.
+        </p>
+      </div>
+    );
+  }
+
+  return null;
 }
