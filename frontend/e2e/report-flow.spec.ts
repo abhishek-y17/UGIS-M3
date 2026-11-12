@@ -51,9 +51,26 @@ async function mockPhotoCheck(
           status === "accepted" ? "Pothole on the road surface, unsafe for two-wheelers." : "",
         suggestedDepartment: "BBMP Roads",
         needsManualReview: status !== "accepted",
+        reason:
+          status === "accepted" ? null : status === "rejected" ? "not_supported" : "unavailable",
+        detections:
+          status === "accepted"
+            ? [
+                {
+                  issueType,
+                  confidence: 0.86,
+                  box: { x: 0.2, y: 0.35, width: 0.4, height: 0.3 },
+                },
+              ]
+            : [],
       },
     }),
   );
+}
+
+/** The drawn detection boxes; the panel for the other breakpoint is hidden. */
+function visibleDetectionBoxes(page: Page) {
+  return page.locator('[data-testid="detection-box"]:visible');
 }
 
 /** The slice of the MapLibre instance the map tests assert against. */
@@ -1372,6 +1389,34 @@ test.describe("issue selection", () => {
     await expect(pothole).toHaveAttribute("aria-pressed", "false");
   });
 
+  test("the checked photo shows a box around the issue", async ({ page }) => {
+    await page.goto("/report");
+
+    await mockPhotoCheck(page, "accepted", "POTHOLE");
+    await page.locator("#photo-gallery").setInputFiles(PHOTO_FIXTURE);
+    await page.getByRole("button", { name: /^Fill with AI/ }).click();
+
+    const boxes = visibleDetectionBoxes(page);
+    await expect(boxes).toHaveCount(1);
+    await expect(boxes.first()).toContainText("Pothole 86%");
+    await expect(page.getByText("1 pothole area marked.", { exact: false }).filter({ visible: true })).toBeVisible();
+
+    // The box is placed over the photo: 20% in from the left of the image.
+    // Measure after its pop-in (a brief scale) has settled.
+    await boxes
+      .first()
+      .evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+    const photo = page
+      .getByRole("region", { name: "AI detection result" })
+      .getByRole("img", { name: /detected area marked/ });
+    const [boxRect, photoRect] = await Promise.all([
+      boxes.first().boundingBox(),
+      photo.boundingBox(),
+    ]);
+    expect(boxRect!.x - photoRect!.x).toBeCloseTo(photoRect!.width * 0.2, -1);
+    expect(boxRect!.width).toBeCloseTo(photoRect!.width * 0.4, -1);
+  });
+
   test("a photo of something else blocks submission", async ({ page }) => {
     await page.goto("/report");
     await confirmLocation(page);
@@ -1386,6 +1431,8 @@ test.describe("issue selection", () => {
     await expect(
       alerts(page).filter({ hasText: /pothole, garbage or sewage issue/i }),
     ).toBeVisible();
+    await expect(page.getByText("No supported issue detected").filter({ visible: true })).toBeVisible();
+    await expect(visibleDetectionBoxes(page)).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Pothole", exact: true })).toBeDisabled();
     await expect(
       page.getByRole("button", { name: "Submit report" }),
@@ -1407,6 +1454,7 @@ test.describe("issue selection", () => {
     await page.locator("#photo-gallery").setInputFiles(PHOTO_FIXTURE);
     await page.getByRole("button", { name: /^Fill with AI/ }).click();
     await expect(page.getByRole("button", { name: /^Try Fill with AI again/ })).toBeVisible();
+    await expect(alerts(page).filter({ hasText: /couldn.t check the photo/i })).toBeVisible();
 
     const submit = page.getByRole("button", { name: "Submit report" });
     await expect(submit).toBeDisabled();

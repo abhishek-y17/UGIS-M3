@@ -293,8 +293,30 @@ export function isReportableIssue(value: unknown): value is IssueType {
   return REPORTABLE_ISSUES.includes(value as IssueType);
 }
 
+/**
+ * Why a check didn't end in `accepted`: `not_supported` / `low_confidence`
+ * for a rejected photo, `bad_image` / `unavailable` for an error.
+ */
+export type ClassificationReason =
+  | "not_supported"
+  | "low_confidence"
+  | "bad_image"
+  | "unavailable";
+
+/**
+ * Where one issue sits in the photo. The box is a fraction (0..1) of the
+ * image's width and height from its top-left corner, so it can be drawn with
+ * CSS percentages over the photo at any size.
+ */
+export type Detection = {
+  issueType: IssueType;
+  confidence: number;
+  box: { x: number; y: number; width: number; height: number };
+};
+
 export type Classification = {
   status: ClassificationStatus;
+  reason: ClassificationReason | null;
   issueType: IssueType;
   severity: "low" | "medium" | "high";
   confidence: number;
@@ -302,12 +324,16 @@ export type Classification = {
   description: string;
   suggestedDepartment: string;
   needsManualReview?: boolean;
+  /** Only ever non-empty for an `accepted` photo. */
+  detections: Detection[];
 };
 
-type RawClassification = Partial<Classification> & {
+type RawClassification = Partial<Omit<Classification, "detections" | "reason">> & {
   issue_type?: string;
   suggested_department?: string;
   needs_manual_review?: boolean;
+  reason?: unknown;
+  detections?: unknown;
 };
 
 const CLASSIFICATION_ISSUES: Record<string, IssueType> = {
@@ -341,11 +367,62 @@ function normalizeClassificationStatus(
   return isReportableIssue(issueType) ? "accepted" : "rejected";
 }
 
+const CLASSIFICATION_REASONS: Record<
+  Exclude<ClassificationStatus, "accepted">,
+  ClassificationReason[]
+> = {
+  rejected: ["not_supported", "low_confidence"],
+  error: ["bad_image", "unavailable"],
+};
+
+function normalizeClassificationReason(
+  value: unknown,
+  status: ClassificationStatus,
+): ClassificationReason | null {
+  if (status === "accepted") return null;
+  const allowed = CLASSIFICATION_REASONS[status];
+  return allowed.includes(value as ClassificationReason)
+    ? (value as ClassificationReason)
+    : allowed[0];
+}
+
+function fraction(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1
+    ? value
+    : null;
+}
+
+/** Drops any box that couldn't be drawn inside the photo. */
+function normalizeDetections(value: unknown): Detection[] {
+  if (!Array.isArray(value)) return [];
+  const detections: Detection[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object") continue;
+    const raw = item as { issueType?: unknown; confidence?: unknown; box?: unknown };
+    const issueType = normalizeClassificationIssue(raw.issueType);
+    if (!isReportableIssue(issueType)) continue;
+    const box = (raw.box ?? {}) as Record<string, unknown>;
+    const x = fraction(box.x);
+    const y = fraction(box.y);
+    const width = fraction(box.width);
+    const height = fraction(box.height);
+    if (x === null || y === null || width === null || height === null) continue;
+    if (width <= 0 || height <= 0 || x + width > 1.001 || y + height > 1.001) continue;
+    detections.push({
+      issueType,
+      confidence: fraction(raw.confidence) ?? 0,
+      box: { x, y, width: Math.min(width, 1 - x), height: Math.min(height, 1 - y) },
+    });
+  }
+  return detections;
+}
+
 function normalizeClassification(value: RawClassification): Classification {
   const issueType = normalizeClassificationIssue(value.issueType ?? value.issue_type);
   const status = normalizeClassificationStatus(value, issueType);
   return {
     status,
+    reason: normalizeClassificationReason(value.reason, status),
     issueType,
     severity: normalizeClassificationSeverity(value.severity),
     confidence: typeof value.confidence === "number" ? value.confidence : 0,
@@ -356,6 +433,8 @@ function normalizeClassification(value: RawClassification): Classification {
       value.suggestedDepartment ?? value.suggested_department ?? "General Municipal Services",
     ).trim(),
     needsManualReview: status !== "accepted",
+    // Like the text, boxes are only shown for an accepted photo.
+    detections: status === "accepted" ? normalizeDetections(value.detections) : [],
   };
 }
 

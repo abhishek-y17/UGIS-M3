@@ -12,10 +12,12 @@ export const metadata: Metadata = {
 
 export default function ReportPage() {
   return (
-    <div className="container-page max-w-2xl py-6 sm:py-10 lg:py-14">
+    // Wide enough on desktop for the form plus the AI detection column
+    // beside it; the form itself keeps its readable width.
+    <div className="container-page max-w-2xl py-6 sm:py-10 lg:max-w-6xl lg:py-14">
       <BackButton fallback="/" />
 
-      <header className="animate-rise mb-7 mt-4 sm:mb-9">
+      <header className="animate-rise mb-7 mt-4 max-w-2xl sm:mb-9">
         <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl lg:text-[2.75rem]">
           Report an issue
         </h1>
