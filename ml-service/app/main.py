@@ -243,7 +243,9 @@ DEFAULT_RESULT = {
 
 @app.get("/health")
 def health():
-    return {"status": "ok"}
+    # The model name is not a secret, and showing it here is the quickest way
+    # to confirm which model a deployment actually uses.
+    return {"status": "ok", "model": MODEL}
 
 
 def fallback_result(

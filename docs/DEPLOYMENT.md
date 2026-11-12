@@ -112,7 +112,7 @@ Supabase security and the running service does not need it.
     - `OPENAI_MODEL` — optional; leave out to use `gpt-6.1-terra`. If it is set to an older model, the boxes will be much less accurate.
 11. **Create Web Service.** Wait for "Live".
 12. The service URL is `https://ugis-ml.onrender.com`. You need it in 2c.
-13. Open `https://ugis-ml.onrender.com/health`. Healthy: `{"status":"ok"}`.
+13. Open `https://ugis-ml.onrender.com/health`. Healthy: `{"status":"ok","model":"gpt-6.1-terra"}`. The `model` value is the one in use; if it is an older model, fix `OPENAI_MODEL`.
 
 ### 2b. Render service `ugis-backend`
 
@@ -233,7 +233,7 @@ Render free services sleep after about 15 minutes idle; the first request after 
 
 | Open | Healthy response |
 |---|---|
-| `https://ugis-ml.onrender.com/health` | `{"status":"ok"}` |
+| `https://ugis-ml.onrender.com/health` | `{"status":"ok","model":"gpt-6.1-terra"}` |
 | `https://ugis-backend.onrender.com/api/health` | `{"status":"UP","service":"ugis-backend","timestamp":"…"}` |
 | `https://ugis-backend.onrender.com/api/complaints/stats` | JSON with `total`, `reported`, `inProgress`, `resolved` (300 total on the current data) |
 | `https://ugis-xi.vercel.app/api/health` | The same `UP` JSON as the backend. This proves the Vercel → backend proxy works. |

@@ -87,7 +87,8 @@ Only three issues are reportable: `POTHOLE`, `GARBAGE`, `SEWAGE`. `status` is:
 - `error` — the photo could not be checked. `reason` is `bad_image` (no image,
   not an image, empty) or `unavailable` (OpenAI unreachable, unreadable response).
 
-`GET /health` returns `{"status":"ok"}`.
+`GET /health` returns `{"status":"ok","model":"gpt-6.1-terra"}`, with the
+model actually in use, so a deployment can be checked at a glance.
 
 Unit tests for the result normalisation (no OpenAI call):
 

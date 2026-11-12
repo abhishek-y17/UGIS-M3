@@ -30,9 +30,10 @@ redirects the old name.
   Postgres through the session pooler. Login tokens are verified against the
   project's JWKS endpoint.
 - **ML service** (Python, root directory `ml-service`, free instance): AI-assisted
-  classification through the OpenAI API only, with the model set by
-  `OPENAI_MODEL`. No other model or computer-vision code is deployed or wired
-  into the app.
+  classification and bounding boxes through the OpenAI API only. Model:
+  `gpt-6.1-terra` (code default; `OPENAI_MODEL` overrides it, and `/health`
+  shows the one in use). No other model or computer-vision code is deployed or
+  wired into the app.
 - Render free services sleep after about 15 minutes idle; the first request after
   that takes 30-60 seconds. Open the site once before a demo to wake the services.
 
@@ -106,6 +107,34 @@ backend answers through Vercel.
 The first Vercel deployment of this push was blocked ("Git author must have
 access to the project"). Cause: the GitHub login connection on the Vercel
 account; fixed in the Vercel dashboard, then redeployed.
+
+## Bounding boxes (2026-11-12, commits `b0c29a8` … `d7d65fb` and after)
+
+What changed:
+
+- **Fill with AI marks the issue.** The ml-service returns `detections`: one
+  box per visible pothole, garbage pile or sewage overflow, as 0..1 fractions of
+  the image, plus a `reason` when a check is unsuccessful (`not_supported`,
+  `low_confidence`, `bad_image`, `unavailable`).
+- **Result panel on the report page.** On desktop it sits beside the photo
+  upload and mirrors it (same frame, same height); on phones it appears under
+  the Fill with AI button. It shows the boxes with label and confidence, or
+  "No supported issue detected" / "Couldn't check the photo".
+- **Model.** `gpt-5.4-nano` → `gpt-6.1-terra`, reasoning `low`, image detail
+  `high`. On 56 hand-labelled test photos (80 boxes) it placed 53 boxes
+  correctly (IoU ≥ 0.5); the old model managed 6/33 on the first 20. Full
+  comparison of 13 model settings in `ml-service/README.md`. About 2 boxes in 3
+  are right: good on garbage, weaker on small, crowded potholes and on sewage.
+- **Timeouts.** The OpenAI client allows 15 s to connect and 60 s per attempt
+  (2 retries); the browser waits up to 90 s. A slow network no longer shows as
+  a failed check.
+
+Verified: ml-service tests 18/18; frontend typecheck, lint and production build
+clean; the 12 photo-check e2e tests pass on desktop Chrome and Pixel 7 (run
+without the global setup, so nothing was created in Supabase); real checks on
+pothole, garbage, sewage and clean-road photos locally; live, through
+`https://ugis-civic.vercel.app/ml/classify`, the response carries `detections`
+and the pothole box matches the local gpt-6.1-terra result.
 
 ## Known state and pending
 
