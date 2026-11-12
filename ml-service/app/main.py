@@ -4,6 +4,7 @@ UGIS ML Service - AI-assisted civic-issue classifier.
 Takes a citizen's photo of a civic problem (pothole, garbage, sewage) and
 uses an OpenAI vision model to:
   - classify the issue category and severity, rejecting anything else,
+  - locate each visible issue with a bounding box,
   - suggest the responsible municipal department,
   - draft an auto-filled complaint description.
 
@@ -14,11 +15,13 @@ Keep OPENAI_API_KEY server-side only - never expose it to the browser.
 import base64
 import json
 import logging
+import math
 import os
 import re
 from pathlib import Path
 from typing import Any
 
+import httpx
 from dotenv import load_dotenv
 from fastapi import FastAPI, File, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -30,8 +33,17 @@ load_dotenv(ROOT / "ml-service" / ".env", override=False)
 load_dotenv("ml-service.env", override=True)
 
 # Override with OPENAI_MODEL (env or .env). The default is the model the
-# prompt and schema were tuned against.
-MODEL = os.getenv("OPENAI_MODEL", "gpt-5.4-nano")
+# prompt and schema were tuned against. On 56 hand-labelled test photos
+# (80 boxes) gpt-6.1-terra placed 53/80 boxes correctly (IoU >= 0.5), level
+# with gpt-6-astra (54/80) at a third of its latency, and well ahead of
+# gpt-5.5 (37/80) and gpt-5.4-nano (6/33 on the first 20). See README.
+MODEL = os.getenv("OPENAI_MODEL") or "gpt-6.1-terra"
+# "high" sends the photo in full tiles. "low" is a single 512 px view, which is
+# too coarse to place boxes on. The frontend already shrinks photos to ~1280 px.
+IMAGE_DETAIL = os.getenv("OPENAI_IMAGE_DETAIL") or "high"
+# A little reasoning tightens the boxes; more than "low" did not help
+# (gpt-6.1-terra high: 20/33 vs 23/33 at low) and doubles the latency.
+REASONING_EFFORT = os.getenv("OPENAI_REASONING_EFFORT", "").strip().lower() or "low"
 
 # Without a handler, logger.info() (e.g. the per-request token-usage line) is
 # dropped — Python's default only surfaces WARNING+. basicConfig is a no-op if
@@ -41,26 +53,19 @@ logger = logging.getLogger("ugis.ml")
 
 
 def _is_reasoning_capable(model: str) -> bool:
-    """GPT-5-family and o-series models accept a `reasoning` param; others 400 on it."""
+    """GPT-5/6-family and o-series models accept a `reasoning` param; others 400 on it."""
     m = model.lower()
-    return m.startswith("gpt-5") or m.startswith("o1") or m.startswith("o3") or m.startswith("o4")
+    return m.startswith(("gpt-5", "gpt-6", "o1", "o3", "o4"))
 
 
 def _reasoning_effort(model: str) -> str:
     """
-    Lowest reasoning setting each family accepts, verified against the API:
-      - gpt-5.4-nano (this build's default): 'none' (it 400s on 'minimal')
-      - earlier gpt-5 / gpt-5.1 line: 'minimal' (they 400 on 'none')
-      - o-series: 'low' (no 'minimal'/'none' at all)
-    If a future model rejects the value we pick, the call site strips the
-    `reasoning` param and retries — see classify().
+    The reasoning effort to request. 'low' is accepted by every GPT-5/6 and
+    o-series model (unlike 'none' or 'minimal', which only some take).
+    OPENAI_REASONING_EFFORT overrides it; if a model rejects the value, the
+    call site strips the `reasoning` param and retries - see classify().
     """
-    m = model.lower()
-    if m.startswith("o1") or m.startswith("o3") or m.startswith("o4"):
-        return "low"
-    if m.startswith("gpt-5.4") or m.startswith("gpt-5.5") or m.startswith("gpt-6"):
-        return "none"
-    return "minimal"
+    return REASONING_EFFORT
 
 
 app = FastAPI(title="UGIS ML Service", version="0.1.0")
@@ -95,8 +100,17 @@ pothole, garbage, sewage, not_supported.
 - not_supported: anything else - people, rooms, objects, screenshots, documents, nature
   scenes, or a street photo where none of the three issues is clearly visible.
 
-Return only structured JSON. If the photo is not_supported, return an empty "title" and an
-empty "description", severity "unclear", and needs_manual_review=true.
+Return only structured JSON. If the photo is not_supported, return an empty "title", an
+empty "description", severity "unclear", needs_manual_review=true and an empty "detections"
+list.
+
+Locate the issue. For the three supported issues, "detections" lists one tight bounding box
+per distinct visible instance (each pothole, each garbage pile, each sewage overflow or open
+drain), at most 10. Coordinates are integers from 0 to 1000, relative to the full image
+width (x) and height (y), with 0,0 at the top-left corner: x_min < x_max, y_min < y_max.
+The box hugs the issue itself - never the whole road, and never people, vehicles, animals,
+buildings or other objects. Give each box its own confidence from 0 to 1. Box only what is
+clearly visible; an empty list is better than a guess.
 
 For the three supported issues, describe ONLY the issue itself - its size, condition, and the
 risk it poses. Never mention people, animals, vehicles, buildings, shops, signs, text,
@@ -124,6 +138,25 @@ CLASSIFICATION_SCHEMA = {
             "maximum": 1,
         },
         "needs_manual_review": {"type": "boolean"},
+        "detections": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {
+                    "label": {
+                        "type": "string",
+                        "enum": ["pothole", "garbage", "sewage"],
+                    },
+                    "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+                    "x_min": {"type": "integer", "minimum": 0, "maximum": 1000},
+                    "y_min": {"type": "integer", "minimum": 0, "maximum": 1000},
+                    "x_max": {"type": "integer", "minimum": 0, "maximum": 1000},
+                    "y_max": {"type": "integer", "minimum": 0, "maximum": 1000},
+                },
+                "required": ["label", "confidence", "x_min", "y_min", "x_max", "y_max"],
+            },
+        },
     },
     "required": [
         "issue_type",
@@ -132,6 +165,7 @@ CLASSIFICATION_SCHEMA = {
         "severity",
         "confidence",
         "needs_manual_review",
+        "detections",
     ],
 }
 
@@ -147,6 +181,12 @@ ISSUE_TYPE_MAP = {
 # so the report form can block submission.
 ACCEPTED_ISSUE_TYPES = {"POTHOLE", "GARBAGE", "SEWAGE"}
 MIN_CONFIDENCE = float(os.getenv("CLASSIFY_MIN_CONFIDENCE", "0.45"))
+# Boxes below this confidence are dropped; the label itself can still stand.
+DETECTION_MIN_CONFIDENCE = float(os.getenv("DETECTION_MIN_CONFIDENCE", "0.3"))
+MAX_DETECTIONS = 10
+# The model's coordinate scale (0..1000) and the smallest box side kept (1%).
+BOX_SCALE = 1000
+MIN_BOX_SIDE = 10
 
 # Used when the model's description strays from the issue itself (mentions
 # people, vehicles, surroundings...) or comes back too short.
@@ -189,6 +229,7 @@ DEPARTMENT_MAP = {
 
 DEFAULT_RESULT = {
     "status": "error",
+    "reason": "unavailable",
     "issueType": "OTHER",
     "severity": "low",
     "confidence": 0.0,
@@ -196,6 +237,7 @@ DEFAULT_RESULT = {
     "description": "Couldn't check this photo.",
     "suggestedDepartment": "General Municipal Services",
     "needsManualReview": True,
+    "detections": [],
 }
 
 
@@ -204,9 +246,19 @@ def health():
     return {"status": "ok"}
 
 
-def fallback_result(description: str = DEFAULT_RESULT["description"]) -> dict[str, Any]:
-    """An `error` result: the photo could not be checked at all."""
+def fallback_result(
+    description: str = DEFAULT_RESULT["description"],
+    reason: str = "unavailable",
+) -> dict[str, Any]:
+    """
+    An `error` result: the photo could not be checked at all.
+
+    `reason` is `bad_image` when the upload itself was unusable and
+    `unavailable` when the classifier could not be reached or answered badly.
+    """
     result = DEFAULT_RESULT.copy()
+    result["detections"] = []
+    result["reason"] = reason
     result["description"] = (
         description if len(description) >= 10 else DEFAULT_RESULT["description"]
     )
@@ -214,7 +266,9 @@ def fallback_result(description: str = DEFAULT_RESULT["description"]) -> dict[st
 
 
 def get_openai_client() -> OpenAI:
-    return OpenAI()
+    # The SDK's default 5 s connect timeout turns a slow network into a hard
+    # failure ("Request timed out"); a photo check is worth waiting for.
+    return OpenAI(timeout=httpx.Timeout(60.0, connect=15.0), max_retries=2)
 
 
 def _classify_with_retry(request_kwargs: dict[str, Any]):
@@ -290,16 +344,82 @@ def issue_description(issue_type: str, severity: str, text: Any) -> str:
     return description
 
 
+def _coordinate(value: Any) -> float | None:
+    """A 0..1000 box coordinate, clamped; None if it isn't a finite number."""
+    if isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(number):
+        return None
+    return max(0.0, min(float(BOX_SCALE), number))
+
+
+def normalize_detections(raw: Any) -> list[dict[str, Any]]:
+    """
+    The model's boxes, cleaned up for drawing.
+
+    Coordinates arrive on a 0..1000 scale (x_min, y_min, x_max, y_max). They
+    are clamped, reversed corners are swapped, slivers are dropped, and the
+    result is returned as 0..1 fractions of the image (x, y, width, height) so
+    the browser can place each box with plain percentages at any size.
+    Only the three reportable issues are kept, highest confidence first.
+    """
+    if not isinstance(raw, list):
+        return []
+
+    detections: list[dict[str, Any]] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        issue_type = normalize_issue_type(item.get("label") or item.get("issueType"))
+        if issue_type not in ACCEPTED_ISSUE_TYPES:
+            continue
+        confidence = normalize_confidence(item.get("confidence"))
+        if confidence < DETECTION_MIN_CONFIDENCE:
+            continue
+
+        coords = [_coordinate(item.get(key)) for key in ("x_min", "y_min", "x_max", "y_max")]
+        if any(c is None for c in coords):
+            continue
+        x1, y1, x2, y2 = coords
+        x_min, x_max = sorted((x1, x2))
+        y_min, y_max = sorted((y1, y2))
+        if x_max - x_min < MIN_BOX_SIDE or y_max - y_min < MIN_BOX_SIDE:
+            continue
+
+        detections.append(
+            {
+                "issueType": issue_type,
+                "confidence": round(confidence, 3),
+                "box": {
+                    "x": round(x_min / BOX_SCALE, 4),
+                    "y": round(y_min / BOX_SCALE, 4),
+                    "width": round((x_max - x_min) / BOX_SCALE, 4),
+                    "height": round((y_max - y_min) / BOX_SCALE, 4),
+                },
+            }
+        )
+
+    detections.sort(key=lambda d: d["confidence"], reverse=True)
+    return detections[:MAX_DETECTIONS]
+
+
 def normalize_result(result: dict[str, Any]) -> dict[str, Any]:
     issue_type = normalize_issue_type(result.get("issueType") or result.get("issue_type"))
     severity = normalize_severity(result.get("severity"))
     confidence = normalize_confidence(result.get("confidence"))
 
     if issue_type not in ACCEPTED_ISSUE_TYPES or confidence < MIN_CONFIDENCE:
-        # Rejected photos never carry the model's text - it would describe
-        # whatever is in the frame.
+        # Rejected photos never carry the model's text or boxes - they would
+        # describe whatever is in the frame.
         return {
             "status": "rejected",
+            "reason": (
+                "not_supported" if issue_type not in ACCEPTED_ISSUE_TYPES else "low_confidence"
+            ),
             "issueType": "OTHER",
             "severity": "low",
             "confidence": confidence,
@@ -307,10 +427,12 @@ def normalize_result(result: dict[str, Any]) -> dict[str, Any]:
             "description": "",
             "suggestedDepartment": DEPARTMENT_MAP["OTHER"],
             "needsManualReview": True,
+            "detections": [],
         }
 
     return {
         "status": "accepted",
+        "reason": None,
         "issueType": issue_type,
         "severity": severity,
         "confidence": confidence,
@@ -318,6 +440,7 @@ def normalize_result(result: dict[str, Any]) -> dict[str, Any]:
         "description": issue_description(issue_type, severity, result.get("description")),
         "suggestedDepartment": DEPARTMENT_MAP[issue_type],
         "needsManualReview": False,
+        "detections": normalize_detections(result.get("detections")),
     }
 
 
@@ -325,24 +448,28 @@ def normalize_result(result: dict[str, Any]) -> dict[str, Any]:
 async def classify(image: UploadFile | None = File(default=None)):
     if image is None:
         return fallback_result(
-            "No image was received, so this report needs manual review."
+            "No image was received, so this report needs manual review.",
+            reason="bad_image",
         )
 
     if not image.content_type or not image.content_type.startswith("image/"):
         return fallback_result(
-            "The uploaded file was not an image, so this report needs manual review."
+            "The uploaded file was not an image, so this report needs manual review.",
+            reason="bad_image",
         )
 
     try:
         raw = await image.read()
     except Exception:  # noqa: BLE001
         return fallback_result(
-            "The image could not be read, so this report needs manual review."
+            "The image could not be read, so this report needs manual review.",
+            reason="bad_image",
         )
 
     if not raw:
         return fallback_result(
-            "The uploaded image was empty, so this report needs manual review."
+            "The uploaded image was empty, so this report needs manual review.",
+            reason="bad_image",
         )
 
     b64 = base64.b64encode(raw).decode("utf-8")
@@ -365,12 +492,12 @@ async def classify(image: UploadFile | None = File(default=None)):
                 "content": [
                     {
                         "type": "input_text",
-                        "text": "Analyze this image and classify the civic issue.",
+                        "text": "Analyze this image, classify the civic issue and locate it.",
                     },
                     {
                         "type": "input_image",
                         "image_url": data_url,
-                        "detail": "low",
+                        "detail": IMAGE_DETAIL,
                     },
                 ],
             },
