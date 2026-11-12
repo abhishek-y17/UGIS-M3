@@ -44,7 +44,7 @@ Three facts that follow from the code and decide which variable goes where:
 | Variable | Required | Notes |
 |---|---|---|
 | `OPENAI_API_KEY` | yes | From your OpenAI account. Server-side only. |
-| `OPENAI_MODEL` | no | Defaults to `gpt-5.4-nano` in the code. |
+| `OPENAI_MODEL` | no | Defaults to `gpt-6.1-terra` in the code (it also draws the bounding boxes). Other optional tuning variables: see `ml-service/README.md`. |
 | `PYTHON_VERSION` | recommended | `3.12.8`, matching `ml-service/.python-version`. Read by Render, not by the code. |
 | `PORT` | automatic | Render injects it; the start command uses it. |
 
@@ -109,7 +109,7 @@ Supabase security and the running service does not need it.
     - `OPENAI_API_KEY` — create it at https://platform.openai.com/api-keys in
       your OpenAI account, paste it here. Never put it in Git.
     - `PYTHON_VERSION` — `3.12.8`
-    - `OPENAI_MODEL` — optional; leave out to use `gpt-5.4-nano`.
+    - `OPENAI_MODEL` — optional; leave out to use `gpt-6.1-terra`. If it is set to an older model, the boxes will be much less accurate.
 11. **Create Web Service.** Wait for "Live".
 12. The service URL is `https://ugis-ml.onrender.com`. You need it in 2c.
 13. Open `https://ugis-ml.onrender.com/health`. Healthy: `{"status":"ok"}`.
